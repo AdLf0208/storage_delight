@@ -1,72 +1,61 @@
-# Storage Delight for Horizon
+# Storage Delight — a Horizon port
 
-A native Horizon port of **Storage Delight** (`axperty/storagedelight`, MIT) for
-Minecraft 26.3: barrel-like storage furniture.
+**Storage Delight** is a Minecraft mod. Adds more aesthetic storage options to the game. This repository is a **port of it to [Horizon](https://github.com/horizon-rust/horizon)**, the Rust engine for Minecraft Java 26.3. It carries the complete source of the port plus the content files it ships, and installs as a single `.hmod` package.
 
-Slice 1 is the **oak family** — fourteen blocks, each a barrel-shaped 27-slot
-container whose slots every face reaches, opened with the vanilla three-row chest
-menu, drawn on the plain 176×166 chest screen, with the barrel's `open` state
-driven by its viewer count:
+Upstream: [axperty/storagedelight](https://github.com/axperty/storagedelight) — licence **MIT**.
 
-- `oak_drawer`, `oak_drawer_with_door`, `oak_drawer_with_books`, `small_oak_drawers`,
-  `oak_bookshelf_with_door`;
-- `glass_oak_cabinet`, `oak_cabinet_with_glass_doors`, `oak_single_door_cabinet`;
-- six `oak_cabinet_with_<material>_countertop` blocks (polished deepslate, polished
-  andesite, polished tuff, polished blackstone, polished diorite, stone bricks).
+| | |
+|---|---|
+| Upstream mod | Storage Delight ([source](https://github.com/axperty/storagedelight)) |
+| Ported to | Horizon 0b14f8a, Minecraft Java 26.3, mod API `0.2` |
+| Package | `storagedelight.hmod` (install it with the Horizon launcher) |
+| Licence | **MIT** — the upstream mod's licence; see [Licence and credit](#licence-and-credit) |
 
-The blockstates, models, item definitions, textures, recipes, advancements, loot
-tables and language names are the upstream mod's own MIT assets, rewritten for
-26.3; the block entity types, container, screen and `open` state are a
-clean-room Rust rewrite.
+## What this port implements
 
-**Format: the SDK package (Horizon mod API 0.2).** One flat `storagedelight.hmod`
-holds `horizon-mod.toml`, `Cargo.toml`, `src/lib.rs` (the one
-`impl mod_api::Hooks`), `src/support.rs` (game glue), `src/runtime.rs` (the pure
-model, 6 unit tests, byte-identical to the retired `.hnmod` port), and the content
-in `assets/` + `data/`. See
-[notes.md § "Migration to the SDK format"](notes.md#migration-to-the-sdk-format)
-for the file map, the helper→hook table and the traps.
+The port's behaviour is recorded in the repository's `notes.md` (the campaign's per-mod record); this slice ships what that file describes.
 
-Not ported yet: the other eleven wood families, the per-block GUI texture and
-title, the per-block open/close sound, the `OPEN_BARREL` statistic and the piglin
-anger on opening. See [notes.md](notes.md) for the upstream analysis, the gaps
-and the evidence.
+## Not yet ported
 
-## Build and test
+- **Menu title.** API 17 opens one of vanilla's `MOD_MENUS`; the three-row
+- **Vertical placement.** The `minecraft:barrel` template's
+- **Menu is the vanilla chest layout**, not upstream's per-block GUI texture
+- **No piglin anger / `OPEN_BARREL` stat.** Upstream's `useWithoutItem` awards
+- **Other wood families** (birch, spruce, jungle, acacia, dark oak, mangrove,
+- **No in-game run of 0.2.0.** `horizon-launcher` is not installed on this machine, so nothing here
+- **Menu title and background.** The screen keeps `own_labels = false` and `own_background = false`:
+- **`OPEN_BARREL` stat, piglin anger, open/close sound.** The barrel template's `Class::Barrel`
 
-No staging step and no mixin plan: the crate is compiled in place against the
-SDK the build fetches into `.horizon/sdk/` (gitignored).
+## Installing
 
-```sh
-CARGO_INCREMENTAL=0 cargo test                        # runtime + glue tests
-CARGO_INCREMENTAL=0 cargo clippy --all-targets -- -D warnings
-cargo fmt --check                                     # not --all: that checks the SDK
-rm -f Cargo.lock                                      # a packed lock changes the artifact
-CARGO_INCREMENTAL=0 cargo horizon-mod build           # -> target/horizon-mod/storagedelight.hmod
-cp target/horizon-mod/storagedelight.hmod ./storagedelight.hmod
-cargo horizon-mod check storagedelight.hmod           # the registry's own check
-cargo horizon-mod fits storagedelight.hmod --build nightly
-sha256sum storagedelight.hmod
+1. Install the [Horizon launcher](https://github.com/horizon-rust/horizon/releases) (0.2.70 or newer).
+2. Add `storagedelight.hmod` to the instance's mods.
+3. The package is pinned to a specific Horizon build; the launcher checks that pin.
+
+## Licence and credit
+
+Storage Delight was created by its upstream authors; the code, models and assets in the original mod
+remain theirs and are used here under **MIT**. The Rust in this repository is a clean-room
+rewrite for Horizon, not a translation of the original source.
+
+- `LICENSE` — the upstream licence text.
+- `LICENSE-NOTICE.md` — what this port carries and where it came from.
+- The upstream project: https://github.com/axperty/storagedelight
+
+## Technical details
+
+```
+horizon-mod.toml   package manifest (id, version, api, [native] pin)
+Cargo.toml         the crate; depends on `horizon-mod-api` from the fetched SDK
+src/               lib.rs (the one `impl Hooks`), runtime.rs (pure logic + tests), glue
+assets/ data/      the content the package ships
+tools/             content generators and the e2e scenario
 ```
 
-In the campaign tree every compile runs through a build slot, e.g.
+- Build: `cargo horizon-mod build` (packages; it does not compile against the game).
+- Test: `cargo test`, `cargo clippy --all-targets -- -D warnings`.
+- In-game: `ports/tools/launcher-game.sh run storagedelight` in the campaign tree, or install the
+  `.hmod` and play; the harness scenario is `tools/e2e.sh`.
 
-```sh
-BUILD_LOCAL=1 ports/tools/build-slot.sh run --job storagedelight-sdk --port ports/storagedelight \
-    --step test -- bash -c 'cd ports/storagedelight && CARGO_INCREMENTAL=0 cargo test --offline'
-```
-
-`tools/gen_content.py` regenerates `assets/` and `data/` from an upstream checkout
-(analysis aid; the carried files are in the tree).
-
-`tools/e2e.sh` is the in-game scenario. A native `.hmod` needs a game the launcher
-built with this package (`horizon-launcher native-build ports/storagedelight
---instance <i> --trust-native-code`) and `horizon-ctl` at the same pin:
-
-```sh
-GAME=<launcher-built horizon-client> CTL=<horizon-ctl> tools/e2e.sh
-```
-
-The pinned revisions are `[native]` in `horizon-mod.toml` (SDK `0b14f8a`, mixins
-`e59da90`, game 26.3). Minecraft 26.3 assets come only from the campaign's
-prepared root (`/home/adlf/Desktop/horizon/.local/horizon-client/26.3`).
+This repository is generated from the campaign's port at `ports/storagedelight/`; the port's own
+`notes.md` is the full record (decisions, traps, evidence).
