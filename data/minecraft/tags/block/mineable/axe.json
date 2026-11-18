@@ -1,0 +1,18 @@
+{
+  "values": [
+    "storagedelight:oak_drawer",
+    "storagedelight:oak_drawer_with_door",
+    "storagedelight:oak_drawer_with_books",
+    "storagedelight:small_oak_drawers",
+    "storagedelight:oak_bookshelf_with_door",
+    "storagedelight:glass_oak_cabinet",
+    "storagedelight:oak_cabinet_with_glass_doors",
+    "storagedelight:oak_single_door_cabinet",
+    "storagedelight:oak_cabinet_with_polished_deepslate_countertop",
+    "storagedelight:oak_cabinet_with_polished_andesite_countertop",
+    "storagedelight:oak_cabinet_with_polished_tuff_countertop",
+    "storagedelight:oak_cabinet_with_polished_blackstone_countertop",
+    "storagedelight:oak_cabinet_with_polished_diorite_countertop",
+    "storagedelight:oak_cabinet_with_stone_bricks_countertop"
+  ]
+}

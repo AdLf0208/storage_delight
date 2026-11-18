@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SSS",
+    "TGT",
+    "SSS"
+  ],
+  "key": {
+    "S": "minecraft:oak_slab",
+    "T": "minecraft:oak_trapdoor",
+    "G": "#storagedelight:glass_panes"
+  },
+  "result": {
+    "id": "storagedelight:glass_oak_cabinet"
+  }
+}
