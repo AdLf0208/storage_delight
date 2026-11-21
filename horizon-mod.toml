@@ -1,13 +1,14 @@
 id = "storagedelight"
 name = "Storage Delight"
-version = "0.2.0"
-description = """A port of Storage Delight for Horizon: barrel-like storage furniture. Slice 1 is the oak
-family — fourteen 27-slot containers (a drawer, a drawer with a door, a drawer with books, small drawers, a
-bookshelf with a door, a glass cabinet, a cabinet with glass doors, a single-door cabinet and six countertop
-cabinets) — each a barrel-shaped block whose 27 slots every face reaches, with the vanilla three-row chest
-menu, a plain 176x166 chest screen, and the barrel's `open` state driven by its viewer count. The other
-eleven wood families, the per-block GUI texture and title, the per-block open/close sound, the
-`OPEN_BARREL` statistic and the piglin anger are not ported yet."""
+version = "0.2.1"
+description = """A port of Storage Delight for Horizon: barrel-like storage furniture in twelve wood
+families. Every one of the mod's 169 blocks — a drawer, a drawer with a door, a drawer with books, small
+drawers, a bookshelf with a door, a glass cabinet, a cabinet with glass doors, a single-door cabinet and six
+countertop cabinets per wood, plus pale oak's extra cabinet — is a barrel-shaped 27-slot container whose
+every face reaches every slot, with the vanilla three-row chest menu, a plain 176x166 chest screen, the
+barrel's `open` state driven by its viewer count, and the wooden ones' 300-tick furnace fuel. The per-block
+GUI texture and title, the per-block open/close sound, the `OPEN_BARREL` statistic and the piglin anger are
+not ported yet."""
 authors = ["Axperty", "AdLf0208"]
 # The original's licence: MIT (axperty/storagedelight); its text and copyright
 # notice travel inside the package as LICENSE / LICENSE-NOTICE.md.
@@ -19,11 +20,11 @@ api = "0.2"
 # server, and single player's integrated server belongs to the client installation, so "both".
 side = "both"
 # The one shared value every manifest carries ("May add blocks, items, mob effects and entity
-# types"): this package declares fourteen blocks, their items, block entity types, recipes, loot,
+# types"): this package declares 169 blocks, their items, block entity types, recipes, loot,
 # tags, the creative tab and the block entity containers.
 capabilities = ["registries"]
 
 [native]
 game = "26.3"
-horizon = "0b14f8acfd97fa2c750e42795249dcc981178ca4"
+horizon = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

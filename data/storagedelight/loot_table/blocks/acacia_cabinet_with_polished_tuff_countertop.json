@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "storagedelight:acacia_cabinet_with_polished_tuff_countertop"
+        }
+      ],
+      "rolls": 1
+    }
+  ],
+  "random_sequence": "storagedelight:blocks/acacia_cabinet_with_polished_tuff_countertop"
+}

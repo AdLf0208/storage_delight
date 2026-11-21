@@ -1,0 +1,50 @@
+{
+  "variants": {
+    "facing=down,open=false": {
+      "model": "storagedelight:block/jungle_drawer_with_door",
+      "x": 90
+    },
+    "facing=down,open=true": {
+      "model": "storagedelight:block/jungle_drawer_with_door_open",
+      "x": 90
+    },
+    "facing=east,open=false": {
+      "model": "storagedelight:block/jungle_drawer_with_door",
+      "y": 90
+    },
+    "facing=east,open=true": {
+      "model": "storagedelight:block/jungle_drawer_with_door_open",
+      "y": 90
+    },
+    "facing=north,open=false": {
+      "model": "storagedelight:block/jungle_drawer_with_door"
+    },
+    "facing=north,open=true": {
+      "model": "storagedelight:block/jungle_drawer_with_door_open"
+    },
+    "facing=south,open=false": {
+      "model": "storagedelight:block/jungle_drawer_with_door",
+      "y": 180
+    },
+    "facing=south,open=true": {
+      "model": "storagedelight:block/jungle_drawer_with_door_open",
+      "y": 180
+    },
+    "facing=up,open=false": {
+      "model": "storagedelight:block/jungle_drawer_with_door",
+      "x": 270
+    },
+    "facing=up,open=true": {
+      "model": "storagedelight:block/jungle_drawer_with_door_open",
+      "x": 270
+    },
+    "facing=west,open=false": {
+      "model": "storagedelight:block/jungle_drawer_with_door",
+      "y": 270
+    },
+    "facing=west,open=true": {
+      "model": "storagedelight:block/jungle_drawer_with_door_open",
+      "y": 270
+    }
+  }
+}

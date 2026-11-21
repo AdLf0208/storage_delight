@@ -2,23 +2,32 @@
 //
 // Ported from Storage Delight 26.07.01-1.21.11 (axperty/storagedelight, MIT)
 // for Minecraft 26.3. Upstream source was read for behaviour only; this is a
-// clean-room Rust rewrite. Slice 1 is the oak family: fourteen barrel-like
-// 27-slot containers (drawers, drawers with doors/books, small drawers,
-// bookshelves with doors, glass cabinets, cabinets with glass/single doors and
-// six countertop cabinets). The ids, container shape and menu layout live here
-// so the native glue and the content generator share one source of truth.
+// clean-room Rust rewrite. The model now covers every block upstream registers:
+// twelve wood families of barrel-like 27-slot containers (drawers, drawers with
+// doors/books, small drawers, bookshelves with doors, glass cabinets, cabinets
+// with glass/single doors and six countertop cabinets per wood), plus the
+// pale-oak-only `pale_oak_cabinet`. The ids, container shape and menu layout
+// live here so the native glue and the content generator share one source of
+// truth.
 //
 // Upstream `BlockRegistry` gives every one of these blocks
 // `BlockBehaviour.Properties.ofFullCopy(Blocks.BARREL)` and a
 // `RandomizableContainerBlockEntity` with 27 slots and `ChestMenu.threeRows`.
 // `oak_pantry_cabinet` has assets upstream but is not registered; it is not
-// part of this slice.
+// part of the port.
 
 /// The mod id.
 pub const MOD_ID: &str = "storagedelight";
 
-/// The fourteen oak-family blocks in upstream's `BlockRegistry` oak section.
-pub const OAK_BLOCKS: &[&str] = &[
+/// The twelve wood families, in upstream's `BlockRegistry` order.
+pub const FAMILIES: &[&str] = &[
+    "oak", "birch", "spruce", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak",
+    "bamboo", "crimson", "warped",
+];
+
+/// Every block upstream registers, in `BlockRegistry` order: fourteen furniture
+/// kinds per family, and pale oak's extra `pale_oak_cabinet` (169 in total).
+pub const BLOCKS: &[&str] = &[
     "storagedelight:oak_drawer",
     "storagedelight:oak_drawer_with_door",
     "storagedelight:oak_drawer_with_books",
@@ -33,6 +42,161 @@ pub const OAK_BLOCKS: &[&str] = &[
     "storagedelight:oak_cabinet_with_polished_blackstone_countertop",
     "storagedelight:oak_cabinet_with_polished_diorite_countertop",
     "storagedelight:oak_cabinet_with_stone_bricks_countertop",
+    "storagedelight:birch_drawer",
+    "storagedelight:birch_drawer_with_door",
+    "storagedelight:birch_drawer_with_books",
+    "storagedelight:small_birch_drawers",
+    "storagedelight:birch_bookshelf_with_door",
+    "storagedelight:glass_birch_cabinet",
+    "storagedelight:birch_cabinet_with_glass_doors",
+    "storagedelight:birch_single_door_cabinet",
+    "storagedelight:birch_cabinet_with_polished_deepslate_countertop",
+    "storagedelight:birch_cabinet_with_polished_andesite_countertop",
+    "storagedelight:birch_cabinet_with_polished_tuff_countertop",
+    "storagedelight:birch_cabinet_with_polished_blackstone_countertop",
+    "storagedelight:birch_cabinet_with_polished_diorite_countertop",
+    "storagedelight:birch_cabinet_with_stone_bricks_countertop",
+    "storagedelight:spruce_drawer",
+    "storagedelight:spruce_drawer_with_door",
+    "storagedelight:spruce_drawer_with_books",
+    "storagedelight:small_spruce_drawers",
+    "storagedelight:spruce_bookshelf_with_door",
+    "storagedelight:glass_spruce_cabinet",
+    "storagedelight:spruce_cabinet_with_glass_doors",
+    "storagedelight:spruce_single_door_cabinet",
+    "storagedelight:spruce_cabinet_with_polished_deepslate_countertop",
+    "storagedelight:spruce_cabinet_with_polished_andesite_countertop",
+    "storagedelight:spruce_cabinet_with_polished_tuff_countertop",
+    "storagedelight:spruce_cabinet_with_polished_blackstone_countertop",
+    "storagedelight:spruce_cabinet_with_polished_diorite_countertop",
+    "storagedelight:spruce_cabinet_with_stone_bricks_countertop",
+    "storagedelight:jungle_drawer",
+    "storagedelight:jungle_drawer_with_door",
+    "storagedelight:jungle_drawer_with_books",
+    "storagedelight:small_jungle_drawers",
+    "storagedelight:jungle_bookshelf_with_door",
+    "storagedelight:glass_jungle_cabinet",
+    "storagedelight:jungle_cabinet_with_glass_doors",
+    "storagedelight:jungle_single_door_cabinet",
+    "storagedelight:jungle_cabinet_with_polished_deepslate_countertop",
+    "storagedelight:jungle_cabinet_with_polished_andesite_countertop",
+    "storagedelight:jungle_cabinet_with_polished_tuff_countertop",
+    "storagedelight:jungle_cabinet_with_polished_blackstone_countertop",
+    "storagedelight:jungle_cabinet_with_polished_diorite_countertop",
+    "storagedelight:jungle_cabinet_with_stone_bricks_countertop",
+    "storagedelight:acacia_drawer",
+    "storagedelight:acacia_drawer_with_door",
+    "storagedelight:acacia_drawer_with_books",
+    "storagedelight:small_acacia_drawers",
+    "storagedelight:acacia_bookshelf_with_door",
+    "storagedelight:glass_acacia_cabinet",
+    "storagedelight:acacia_cabinet_with_glass_doors",
+    "storagedelight:acacia_single_door_cabinet",
+    "storagedelight:acacia_cabinet_with_polished_deepslate_countertop",
+    "storagedelight:acacia_cabinet_with_polished_andesite_countertop",
+    "storagedelight:acacia_cabinet_with_polished_tuff_countertop",
+    "storagedelight:acacia_cabinet_with_polished_blackstone_countertop",
+    "storagedelight:acacia_cabinet_with_polished_diorite_countertop",
+    "storagedelight:acacia_cabinet_with_stone_bricks_countertop",
+    "storagedelight:dark_oak_drawer",
+    "storagedelight:dark_oak_drawer_with_door",
+    "storagedelight:dark_oak_drawer_with_books",
+    "storagedelight:small_dark_oak_drawers",
+    "storagedelight:dark_oak_bookshelf_with_door",
+    "storagedelight:glass_dark_oak_cabinet",
+    "storagedelight:dark_oak_cabinet_with_glass_doors",
+    "storagedelight:dark_oak_single_door_cabinet",
+    "storagedelight:dark_oak_cabinet_with_polished_deepslate_countertop",
+    "storagedelight:dark_oak_cabinet_with_polished_andesite_countertop",
+    "storagedelight:dark_oak_cabinet_with_polished_tuff_countertop",
+    "storagedelight:dark_oak_cabinet_with_polished_blackstone_countertop",
+    "storagedelight:dark_oak_cabinet_with_polished_diorite_countertop",
+    "storagedelight:dark_oak_cabinet_with_stone_bricks_countertop",
+    "storagedelight:mangrove_drawer",
+    "storagedelight:mangrove_drawer_with_door",
+    "storagedelight:mangrove_drawer_with_books",
+    "storagedelight:small_mangrove_drawers",
+    "storagedelight:mangrove_bookshelf_with_door",
+    "storagedelight:glass_mangrove_cabinet",
+    "storagedelight:mangrove_cabinet_with_glass_doors",
+    "storagedelight:mangrove_single_door_cabinet",
+    "storagedelight:mangrove_cabinet_with_polished_deepslate_countertop",
+    "storagedelight:mangrove_cabinet_with_polished_andesite_countertop",
+    "storagedelight:mangrove_cabinet_with_polished_tuff_countertop",
+    "storagedelight:mangrove_cabinet_with_polished_blackstone_countertop",
+    "storagedelight:mangrove_cabinet_with_polished_diorite_countertop",
+    "storagedelight:mangrove_cabinet_with_stone_bricks_countertop",
+    "storagedelight:cherry_drawer",
+    "storagedelight:cherry_drawer_with_door",
+    "storagedelight:cherry_drawer_with_books",
+    "storagedelight:small_cherry_drawers",
+    "storagedelight:cherry_bookshelf_with_door",
+    "storagedelight:glass_cherry_cabinet",
+    "storagedelight:cherry_cabinet_with_glass_doors",
+    "storagedelight:cherry_single_door_cabinet",
+    "storagedelight:cherry_cabinet_with_polished_deepslate_countertop",
+    "storagedelight:cherry_cabinet_with_polished_andesite_countertop",
+    "storagedelight:cherry_cabinet_with_polished_tuff_countertop",
+    "storagedelight:cherry_cabinet_with_polished_blackstone_countertop",
+    "storagedelight:cherry_cabinet_with_polished_diorite_countertop",
+    "storagedelight:cherry_cabinet_with_stone_bricks_countertop",
+    "storagedelight:pale_oak_cabinet",
+    "storagedelight:pale_oak_drawer",
+    "storagedelight:pale_oak_drawer_with_door",
+    "storagedelight:pale_oak_drawer_with_books",
+    "storagedelight:small_pale_oak_drawers",
+    "storagedelight:pale_oak_bookshelf_with_door",
+    "storagedelight:glass_pale_oak_cabinet",
+    "storagedelight:pale_oak_cabinet_with_glass_doors",
+    "storagedelight:pale_oak_single_door_cabinet",
+    "storagedelight:pale_oak_cabinet_with_polished_deepslate_countertop",
+    "storagedelight:pale_oak_cabinet_with_polished_andesite_countertop",
+    "storagedelight:pale_oak_cabinet_with_polished_tuff_countertop",
+    "storagedelight:pale_oak_cabinet_with_polished_blackstone_countertop",
+    "storagedelight:pale_oak_cabinet_with_polished_diorite_countertop",
+    "storagedelight:pale_oak_cabinet_with_stone_bricks_countertop",
+    "storagedelight:bamboo_drawer",
+    "storagedelight:bamboo_drawer_with_door",
+    "storagedelight:bamboo_drawer_with_books",
+    "storagedelight:small_bamboo_drawers",
+    "storagedelight:bamboo_bookshelf_with_door",
+    "storagedelight:glass_bamboo_cabinet",
+    "storagedelight:bamboo_cabinet_with_glass_doors",
+    "storagedelight:bamboo_single_door_cabinet",
+    "storagedelight:bamboo_cabinet_with_polished_deepslate_countertop",
+    "storagedelight:bamboo_cabinet_with_polished_andesite_countertop",
+    "storagedelight:bamboo_cabinet_with_polished_tuff_countertop",
+    "storagedelight:bamboo_cabinet_with_polished_blackstone_countertop",
+    "storagedelight:bamboo_cabinet_with_polished_diorite_countertop",
+    "storagedelight:bamboo_cabinet_with_stone_bricks_countertop",
+    "storagedelight:crimson_drawer",
+    "storagedelight:crimson_drawer_with_door",
+    "storagedelight:crimson_drawer_with_books",
+    "storagedelight:small_crimson_drawers",
+    "storagedelight:crimson_bookshelf_with_door",
+    "storagedelight:glass_crimson_cabinet",
+    "storagedelight:crimson_cabinet_with_glass_doors",
+    "storagedelight:crimson_single_door_cabinet",
+    "storagedelight:crimson_cabinet_with_polished_deepslate_countertop",
+    "storagedelight:crimson_cabinet_with_polished_andesite_countertop",
+    "storagedelight:crimson_cabinet_with_polished_tuff_countertop",
+    "storagedelight:crimson_cabinet_with_polished_blackstone_countertop",
+    "storagedelight:crimson_cabinet_with_polished_diorite_countertop",
+    "storagedelight:crimson_cabinet_with_stone_bricks_countertop",
+    "storagedelight:warped_drawer",
+    "storagedelight:warped_drawer_with_door",
+    "storagedelight:warped_drawer_with_books",
+    "storagedelight:small_warped_drawers",
+    "storagedelight:warped_bookshelf_with_door",
+    "storagedelight:glass_warped_cabinet",
+    "storagedelight:warped_cabinet_with_glass_doors",
+    "storagedelight:warped_single_door_cabinet",
+    "storagedelight:warped_cabinet_with_polished_deepslate_countertop",
+    "storagedelight:warped_cabinet_with_polished_andesite_countertop",
+    "storagedelight:warped_cabinet_with_polished_tuff_countertop",
+    "storagedelight:warped_cabinet_with_polished_blackstone_countertop",
+    "storagedelight:warped_cabinet_with_polished_diorite_countertop",
+    "storagedelight:warped_cabinet_with_stone_bricks_countertop",
 ];
 
 /// Slots in a drawer/cabinet (`RandomizableContainerBlockEntity` with
@@ -50,7 +214,7 @@ pub struct Container {
     pub menu: &'static str,
 }
 
-/// The one container shape every block in the slice shares.
+/// The one container shape every block in the port shares.
 pub const CONTAINER: Container = Container {
     slots: SLOTS,
     menu: MENU,
@@ -63,13 +227,36 @@ pub fn is_open(viewers: u32) -> bool {
     viewers > 0
 }
 
-/// Whether `block` is one of this slice's blocks.
+/// Whether `block` is one of this port's blocks.
 pub fn is_our_block(block: &str) -> bool {
-    block.starts_with(MOD_ID) && OAK_BLOCKS.contains(&block)
+    block.starts_with(MOD_ID) && BLOCKS.contains(&block)
+}
+
+/// The wood family `block` belongs to, or `None` for a block of another mod (or
+/// the unregistered pantry). Family names are upstream's, `dark_oak`/`pale_oak`
+/// included.
+#[must_use]
+pub fn family_of(block: &str) -> Option<&'static str> {
+    if !is_our_block(block) {
+        return None;
+    }
+    // The id carries the family as a `_`-bounded word. The longest match wins,
+    // so `dark_oak`/`pale_oak` are not read as `oak`.
+    let name = &block[MOD_ID.len() + 1..];
+    FAMILIES
+        .iter()
+        .copied()
+        .filter(|family| {
+            name == *family
+                || name.starts_with(&format!("{family}_"))
+                || name.ends_with(&format!("_{family}"))
+                || name.contains(&format!("_{family}_"))
+        })
+        .max_by_key(|family| family.len())
 }
 
 /// The block entity type id for `block`: one per block, named after it as
-/// API 45 asks. `None` for a block outside the slice.
+/// API 45 asks. `None` for a block outside the port.
 pub fn block_entity_id(block: &str) -> Option<&str> {
     is_our_block(block).then_some(block)
 }
@@ -100,31 +287,82 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_slice_has_fourteen_distinct_oak_blocks() {
-        assert_eq!(OAK_BLOCKS.len(), 14);
-        let mut ids = OAK_BLOCKS.to_vec();
+    fn the_port_carries_every_block_upstream_registers() {
+        assert_eq!(BLOCKS.len(), 169);
+        let mut ids = BLOCKS.to_vec();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), OAK_BLOCKS.len(), "block ids must be unique");
-        for id in OAK_BLOCKS {
-            assert!(
-                id.starts_with("storagedelight:oak_")
-                    || id.starts_with("storagedelight:small_oak_")
-                    || id.starts_with("storagedelight:glass_oak_")
-            );
+        assert_eq!(ids.len(), BLOCKS.len(), "block ids must be unique");
+        for id in BLOCKS {
+            assert!(id.starts_with("storagedelight:"), "{id}");
         }
     }
 
     #[test]
-    fn only_the_slice_blocks_are_ours() {
-        for id in OAK_BLOCKS {
+    fn every_family_contributes_its_furniture() {
+        for family in FAMILIES {
+            let of_family: Vec<&str> = BLOCKS
+                .iter()
+                .copied()
+                .filter(|block| family_of(block) == Some(*family))
+                .collect();
+            let want = if *family == "pale_oak" { 15 } else { 14 };
+            assert_eq!(of_family.len(), want, "{family} has {of_family:?}");
+            for kind in [
+                "_drawer",
+                "_drawer_with_door",
+                "_drawer_with_books",
+                "_bookshelf_with_door",
+                "_cabinet_with_glass_doors",
+                "_single_door_cabinet",
+            ] {
+                let id = format!("storagedelight:{family}{kind}");
+                assert!(is_our_block(&id), "{id}");
+            }
+            for kind in ["small_", "glass_"] {
+                let suffixes = if kind == "small_" {
+                    "_drawers"
+                } else {
+                    "_cabinet"
+                };
+                let id = format!("storagedelight:{kind}{family}{suffixes}");
+                assert!(is_our_block(&id), "{id}");
+            }
+        }
+        assert_eq!(FAMILIES.len(), 12);
+        assert!(is_our_block("storagedelight:pale_oak_cabinet"));
+    }
+
+    #[test]
+    fn the_other_eleven_families_are_ours() {
+        for family in [
+            "birch", "spruce", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak",
+            "bamboo", "crimson", "warped",
+        ] {
+            let block = format!("storagedelight:{family}_drawer");
+            assert!(
+                is_our_block(&block),
+                "{block} is registered upstream but is not ours"
+            );
+        }
+        assert!(
+            is_our_block("storagedelight:pale_oak_cabinet"),
+            "the pale-oak-only cabinet is registered upstream"
+        );
+    }
+
+    #[test]
+    fn only_the_registered_blocks_are_ours() {
+        for id in BLOCKS {
             assert!(is_our_block(id), "{id}");
         }
         for other in [
             "minecraft:barrel",
             "storagedelight:oak_pantry_cabinet",
-            "storagedelight:spruce_drawer",
+            "storagedelight:acacia_pantry_cabinet",
+            "storagedelight:oak_drawer_",
             "storagedelight:",
+            "storagedelightland:oak_drawer",
             "",
         ] {
             assert!(!is_our_block(other), "{other}");
@@ -132,11 +370,34 @@ mod tests {
     }
 
     #[test]
+    fn every_block_names_its_wood_family() {
+        assert_eq!(family_of("storagedelight:oak_drawer"), Some("oak"));
+        assert_eq!(
+            family_of("storagedelight:small_dark_oak_drawers"),
+            Some("dark_oak")
+        );
+        assert_eq!(
+            family_of("storagedelight:glass_pale_oak_cabinet"),
+            Some("pale_oak")
+        );
+        assert_eq!(
+            family_of("storagedelight:bamboo_cabinet_with_polished_tuff_countertop"),
+            Some("bamboo")
+        );
+        assert_eq!(family_of("minecraft:barrel"), None);
+        assert_eq!(family_of("storagedelight:oak_pantry_cabinet"), None);
+        for id in BLOCKS {
+            assert!(family_of(id).is_some(), "{id} names no family");
+        }
+    }
+
+    #[test]
     fn every_block_gets_its_own_block_entity_id() {
-        for id in OAK_BLOCKS {
+        for id in BLOCKS {
             assert_eq!(block_entity_id(id), Some(*id));
         }
         assert_eq!(block_entity_id("minecraft:barrel"), None);
+        assert_eq!(block_entity_id("storagedelight:oak_pantry_cabinet"), None);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! The Storage Delight glue: the block entity types, the 27-slot container, the
-//! chest screen and the barrel's `open` state.
+//! chest screen and the barrel's `open` state, for every block the mod registers
+//! (twelve wood families, 169 blocks).
 //!
 //! Every rule lives in [`crate::runtime`] (the retired bundle's `runtime.rs`,
 //! byte-identical); this file reads the game, calls it and writes the result
@@ -17,7 +18,7 @@
 //! | `.hnmod` injection (hook, API) | here |
 //! |---|---|
 //! | `embedded-content` (`content_root` HEAD, the AE2 pattern) | gone: one flat `.hmod` carries `assets/` and `data/` itself |
-//! | `block-entity` (`block_entity` 15) | the fourteen block entity **types** declared in [`declare`], plus [`StoragePart::block_entity`] for the empty compound |
+//! | `block-entity` (`block_entity` 15) | the 169 block entity **types** declared in [`declare`], plus [`StoragePart::block_entity`] for the empty compound |
 //! | `block-entity-container` (`block_entity_container` 16/17) | `Registrar::block_container` in [`declare`] with [`container`] |
 //! | `screen` (`screen` 19) | [`StoragePart::screen`] returning [`screen`] |
 //! | `container-viewers` (`mod_container_viewers` 124) | `Hooks::mod_container_viewers` → [`viewers`] |
@@ -27,14 +28,14 @@ use mod_api::{
 };
 
 use crate::runtime::{
-    CONTAINER, INVENTORY_X, INVENTORY_Y, MOD_ID, OAK_BLOCKS, SCREEN_HEIGHT, SCREEN_WIDTH, is_open,
+    BLOCKS, CONTAINER, INVENTORY_X, INVENTORY_Y, MOD_ID, SCREEN_HEIGHT, SCREEN_WIDTH, is_open,
     is_our_block, screen_slots,
 };
 
 /// The block entity type path this mod declares for `block` (`"oak_drawer"`):
 /// the block's own path, as the retired port named the type after its block, and
 /// as a bare `.blocks` name is read in this mod's namespace. `None` for a block
-/// outside the slice.
+/// outside the port.
 pub(crate) fn type_path(block: &str) -> Option<&str> {
     is_our_block(block).then(|| &block[MOD_ID.len() + 1..])
 }
@@ -81,11 +82,10 @@ pub(crate) fn should_write(previous: u32, viewers: u32) -> bool {
     is_open(previous) != is_open(viewers)
 }
 
-/// Declare what the game answers for the fourteen blocks: a block entity type
-/// each, its 27-slot container, and [`StoragePart`] for the type's compound and
-/// screen.
+/// Declare what the game answers for every block: a block entity type each, its
+/// 27-slot container, and [`StoragePart`] for the type's compound and screen.
 pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationContext) {
-    for block in OAK_BLOCKS {
+    for block in BLOCKS {
         let Some(path) = type_path(block) else {
             context.refuse(&format!("{block} is not a Storage Delight furniture id"));
             continue;
@@ -154,13 +154,23 @@ mod tests {
 
     #[test]
     fn the_type_path_is_the_blocks_own_path() {
-        for block in OAK_BLOCKS {
+        for block in BLOCKS {
             let path = type_path(block).unwrap_or_else(|| panic!("{block} has no type path"));
             assert!(!path.contains(':'), "{path} still carries a namespace");
             assert_eq!(format!("{MOD_ID}:{path}"), *block);
         }
         assert_eq!(type_path("minecraft:barrel"), None);
-        assert_eq!(type_path("storagedelight:spruce_drawer"), None);
+        assert_eq!(type_path("storagedelight:oak_pantry_cabinet"), None);
+    }
+
+    #[test]
+    fn every_block_declares_its_own_type_path() {
+        let paths: Vec<&str> = BLOCKS.iter().filter_map(|block| type_path(block)).collect();
+        assert_eq!(paths.len(), BLOCKS.len(), "a block has no type path");
+        let mut unique = paths.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), paths.len(), "two blocks share a type path");
     }
 
     #[test]

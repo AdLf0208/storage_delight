@@ -97,7 +97,7 @@ JSON files that upstream ships with a UTF-8 BOM are rewritten without one.
   `barrel` template and the same 27-slot container/screen, so extending the
   generator and the id list is the only work.
 
-Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
 
 ## Verification
 
@@ -397,3 +397,175 @@ The archive is **175 entries**: `horizon-mod.toml`, `Cargo.toml`, `LICENSE`, `LI
 10. **`registrar.block_key(id)` in the loop is fine, `registrar.item_part(registrar.item_key(id), …)`
     is not** — this slice attaches no item Parts, so the double-`&mut` trap did not bite here; noted so
     the next slice (which may add a placement Part) binds the key first.
+
+## Slice 2 — the other eleven wood families and the whole jar's block data (0.2.1, 2026-11-21)
+
+Pin **`0a875da91dbb0fdcb7ba8c42c11341aa229af51a`** (SDK nightly 2026-11-20) + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`; game 26.3; launcher 0.2.92 with
+`nightly-2026-11-20-0a875da`. Class **content**, tier **machines** (unchanged).
+
+**The gap this closes**, quoted from *Deviations / gaps* above:
+
+> - **Eleven wood families** still deferred (same template, container and screen).
+> - **One block entity type per block** …
+
+and from the parent section's *Gaps*: *"No in-game run of 0.2.0"* — this slice is that run.
+The family is the mod's own content: `BlockRegistry.java` registers **169** blocks, and the
+port carried only oak's 14. Every one is the same `minecraft:barrel` template with one
+27-slot container, one menu and one screen, so this is one slice of carried content plus the
+block list, not eleven ports. Scanning the jar for the rest of the same blocks' data also
+turned up the furnace-fuel data map the first slice had dropped (see *Upstream defects*).
+
+### What changed
+
+| area | 0.2.0 | 0.2.1 |
+|---|---|---|
+| `src/runtime.rs` | `OAK_BLOCKS` (14) | `FAMILIES` (12) + `BLOCKS` (169, `BlockRegistry` order) + `family_of`; container/screen/open rule unchanged |
+| `src/support.rs` | declare 14 types/containers | declares all 169 (same loop, same Part); `type_path` test covers every id |
+| `assets/` | 107 files | **1,280** — blockstates, closed/open models, item models and item definitions, 434 textures, 169 block names + the 10 container strings |
+| `data/` | 59 files | **679** — 169 recipes, 169 advancements, 169 26.3 loot tables, 169 block declarations, the creative tab (169 items, upstream's order), `mineable/axe`, the glass-pane tag |
+| fuel | absent | the 141 wooden blocks carry `minecraft:cooking_fuel { burn_time: 300, speed_multiplier: 1.0 }` (upstream's `neoforge/data_maps/item/furnace_fuels.json`); crimson/warped stems stay unfuelled, as upstream |
+| package | 0.2.0, SDK `0b14f8a` | 0.2.1, SDK `0a875da` |
+
+`tools/gen_content.py` now reads the ids and the tab order from `BlockRegistry.java` /
+`CreativeTabRegistry.java` and **fails if they differ from `src/runtime.rs`'s `BLOCKS`**, so the
+two lists cannot drift. Upstream analysis for this slice: `axperty/storagedelight`, branch
+`1.21.11-neoforge` at `6969cdc777c3544f0374053188af9d5b0d46ce82` (shallow clone in scratch, deleted
+after the read; the jar stays in `licence-cache/`). It also drops `neoforge:conditions` and rewrites the loot tables into
+26.3's pool-level `condition` shape.
+
+### Red → green (TDD)
+
+The failing test came first, against the existing API (`sdk-test-red-before-slice2.log`):
+
+```
+thread 'runtime::tests::the_other_eleven_families_are_ours' (2028725) panicked at src/runtime.rs:125:13:
+storagedelight:birch_drawer is registered upstream but is not ours
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+Then the model, the glue and the content; `sdk-test.log`:
+
+```
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+```
+
+The five new tests pin: 169 unique ids in the mod's namespace; every family contributes its
+fourteen furniture kinds (pale oak fifteen); every id names its wood family (longest match, so
+`dark_oak`/`pale_oak` are not read as `oak`); only the registered ids are ours (the unregistered
+`oak_pantry_cabinet` is not); every block has its own, distinct block entity type path.
+
+### In game (fail-capable, `ports/_shared/evidence/storagedelight-e2e/`)
+
+`e2e-launcher.log` — **PASS + `EXIT:0`**, 2,030 s (launcher-built game, `--offscreen`, survival):
+
+```
+block PASS: 169 of 169 blocks placed, opened (27 slots, open true->false), fed and broken
+  storagedelight:oak_drawer lights the furnace: minecraft:furnace[facing=north,lit=true]
+  smelted 1 iron ingot(s), the drawer was consumed, the furnace is still lit at 200+ ticks
+  counterfactual ok: storagedelight:crimson_drawer stays in the fuel slot and the furnace is minecraft:furnace[facing=north,lit=false]
+recipe PASS: all 169 carried recipes craft, consume their ingredients and empty the grid
+PASS: 169 blocks place/open/read/break, the wooden ones burn as 300-tick fuel while a crimson stem does not, and every carried recipe crafts with its ingredients consumed
+EXIT:0
+```
+
+Per block the leg asserts: the given id places, the placed state starts with that id and is
+`open=false`, an empty-hand interact opens the menu, **the menu shows 27 container slots, the
+apple that was put in, and the title equals the block's own English name**, `open=true` while
+viewed, `open=false` after closing, and an axe break returns the block and the apple.
+The **control game** (`CONTROL_GAME`, built without the package) refuses the item and leaves
+`minecraft:air`; `e2e-negative.log` places a vanilla barrel where the drawer is expected and
+fails the id assertion (**`EXIT:1`**); `e2e-selftest.log` flips one assertion after the pass and
+fails it (**`EXIT:1`**). `check-e2e-logs.py storagedelight-e2e --strict` → `logs=3 ok=3`.
+The fuel leg's counterfactual is the mod's own: the two blocks differ only in the carried data.
+
+### Coverage (every jar family → status)
+
+| family (jar) | status | how |
+|---|---|---|
+| 169 registered blocks (12 woods) | **tested** | placed, state read, menu + title read, fed, opened/closed, broken, drop recovered — all 169 |
+| 169 shaped recipes | **tested** | crafted one by one in a real table by `tools/craft_all.py`: result id/count, every ingredient consumed, grid empty |
+| 169 self-drop loot tables | **tested** | the break leg recovers the block item for every one |
+| `minecraft:mineable/axe` membership | **tested** | the axe break drops the block for every one |
+| `#storagedelight:glass_panes` tag | **tested** | the 24 glass-cabinet recipes name it as an ingredient and craft (a missing tag member would leave the result empty) |
+| creative tab (169 items, upstream order) | carried, not asserted | `data/storagedelight/horizon/creative_tab/storagedelight.json`; every id in it is given in game, but the creative screen is not read back at this pin |
+| furnace fuel (141 wooden blocks) | **tested** | the furnace lights, the drawer is consumed, 1 raw iron smelts and the furnace is still lit past 200 ticks; a crimson stem does not light it |
+| container/menu/viewer `open` | **tested** | 27 slots, apple in menu, `open=true`→`false`, during the block leg |
+| per-block GUI texture/background | **not ported** | the screen keeps Horizon's plain 176×166 chest panel (`own_background=false`); carrying 169 GUI textures is a client half of its own |
+| per-block open/close sound, `OPEN_BARREL` stat, piglin anger | **not ported** | the barrel template opens the menu through the engine, which does not run the mod block's `useWithoutItem`; needs a `right_click_block` + `play_level_sound_at_position` + `player_stat_award` route |
+| redstone comparator output | **not ported** | `analog_output`/`has_analog_output` exist at this pin; the container's fill would be read from the block entity |
+| per-block menu title (`container.storagedelight.*`) | **deviation** | the menu title is the block's own name ("Oak Drawer"), not upstream's shared "Drawer"; asserted per block |
+| vertical placement | **deviation** | the barrel template can face up/down; upstream is horizontal-only; blockstates cover both |
+
+### Upstream defects fixed
+
+1. **`pale_oak_cabinet` had no translation key.** `assets/storagedelight/lang/en_us.json`
+   carries 168 `block.storagedelight.*` keys for 169 registered blocks; `pale_oak_cabinet` is
+   the only one missing, so it would show its raw key. The port ships
+   `"block.storagedelight.pale_oak_cabinet": "Pale Oak Cabinet"` (`LANG_FIXES` in
+   `tools/gen_content.py`) and the e2e asserts the menu title for every block.
+2. **`pale_oak_cabinet` had no furnace-fuel entry.** The same block is the only wooden block
+   missing from `neoforge/data_maps/item/furnace_fuels.json` (140 of 141), while its fourteen
+   pale-oak siblings burn 300 ticks. The port gives it the same 300; crimson/warped stay
+   unfuelled because they are stems. Visible effect: it burns in a furnace like the rest of the
+   set instead of being inert.
+
+Both are worth an upstream report (two one-line data fixes); none was filed (the orchestrator
+files).
+
+### Deviations and harness findings at this pin
+
+- **The menu title is the block name** ("Oak Drawer", "Pale Oak Cabinet"), not upstream's
+  `container.storagedelight.drawer`/`cabinet` string. The 0.2.0 note said the title was
+  vanilla's; at this pin `ctl screen` reports the server's menu title as the block's name, so
+  the strings ship unused and the gap is narrower than recorded. Asserted for all 169.
+- **`neoforge:conditions` has no 26.3 counterpart.** The one recipe carrying it
+  (`pale_oak_cabinet`, "only when Farmer's Delight is absent") is carried unconditionally so
+  the block stays obtainable; the port's parent (`farmersdelight`) is a separate package here,
+  so the condition has nothing to test.
+- **`--headless` cannot read a container menu at this pin.** `ctl screen` times out while a
+  container screen is open, and `ctl screen`/`click-slot` are what the menu and recipe legs
+  need; `--offscreen` (renderer, no window) works. The leg therefore launches offscreen and
+  stays survival (not `--creative`) so the break leg still drops.
+- **The `open` write trails the menu packet by a tick or two.** A single read right after
+  `wait-for screen container` failed intermittently (2 of 4 short runs) with `open=false`;
+  `wait_state` now polls up to 8×4 ticks and prints how long it took. A write that never
+  arrives still fails.
+- **`ctl screen` reports a container menu's slots only with the renderer on**, and
+  `ctl menu` reports the *local* menu (`screen: "inventory"`, no slots) for a remote container —
+  the `screen` reply is the one to read.
+- The block entity type is still one per block (169 types) where upstream shares one per
+  furniture kind; structural only, not gameplay-visible.
+
+### Verification (0.2.1)
+
+| step | command | result | log |
+|---|---|---|---|
+| tests | `cargo test --offline` | **15 passed, 0 failed** | `sdk-test.log` |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` | exit 0, **0 warnings** | `sdk-clippy.log` |
+| format | `cargo fmt --check` | clean, exit 0 | `sdk-fmt.log` |
+| package A | `rm -f Cargo.lock && cargo horizon-mod build` | 881,594 B | `sdk-build.log` |
+| package B | the same again | **`cmp`-identical** to A | `sdk-build-second.log`, `sdk-sha256.log` |
+| check | `cargo horizon-mod check storagedelight.hmod` | exit 0 (below) | `sdk-check.log` |
+| check (json) | `… --json` | `"ok":true`, `"size":881594`, `"version":"0.2.1"` | `sdk-check-json.log` |
+| fits (pin) | `… fits storagedelight.hmod --build 0a875da` | `0a875da  made for`, exit 0 | `sdk-fits.log` |
+| fits (other build) | `… --build 0b14f8a` | `0b14f8a  fits`, exit 0 | `sdk-fits-other.log` |
+| gate | `python3 ports/tools/verify-sdk-package.py storagedelight` | **1/1** | — |
+| in game | `e2e-launcher.log` / `e2e-negative.log` / `e2e-selftest.log` | PASS `EXIT:0` / FAIL `EXIT:1` / FAIL `EXIT:1`; `--strict` `logs=3 ok=3` | `evidence/storagedelight-e2e/` |
+
+`check` output, verbatim:
+
+```
+storagedelight 0.2.1 (native-mod, format native-1/0a875da91dbb0fdcb7ba8c42c11341aa229af51a/e59da9094f0c2fdda6c627fe9eff22dec6a906f0, for 26.3)
+  881594 bytes, SHA-256 719980df2786c78cf1a239f6c3884ddb61a7187a9ce39d4df9d45b43af973ca3, unsigned
+  native source: unsandboxed; not executed by the registry check. Compile and test against the exact pinned Horizon and Mixins revisions before review.
+```
+
+### Delivered artifact (0.2.1)
+
+| file | size | SHA-256 | entries |
+|---|---:|---|---:|
+| `storagedelight.hmod` | **881,594 B** | `719980df2786c78cf1a239f6c3884ddb61a7187a9ce39d4df9d45b43af973ca3` | **1,968** (`horizon-mod.toml`, `Cargo.toml`, `LICENSE`, `LICENSE-NOTICE.md`, `README.md`, `uses.json`, `src/` 3, `assets/` 1,280, `data/` 679) — **no `Cargo.lock`** |
+
+The superseded 0.2.0 (`85,606 B`, `991ffada…3869d`, 175 entries) was replaced. `src/runtime.rs`
+inside the package is byte-identical to the tree's (`verify-sdk-package.py`).

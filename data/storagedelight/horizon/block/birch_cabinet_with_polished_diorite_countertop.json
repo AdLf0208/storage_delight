@@ -1,0 +1,14 @@
+{
+  "template": "minecraft:barrel",
+  "properties": {
+    "hardness": 2.5,
+    "explosion_resistance": 2.5
+  },
+  "item": true,
+  "components": {
+    "minecraft:cooking_fuel": {
+      "burn_time": 300,
+      "speed_multiplier": 1.0
+    }
+  }
+}

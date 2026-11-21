@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SSS",
+    "GTG",
+    "SSS"
+  ],
+  "key": {
+    "S": "minecraft:birch_slab",
+    "T": "minecraft:birch_trapdoor",
+    "G": "#storagedelight:glass_panes"
+  },
+  "result": {
+    "id": "storagedelight:birch_cabinet_with_glass_doors"
+  }
+}

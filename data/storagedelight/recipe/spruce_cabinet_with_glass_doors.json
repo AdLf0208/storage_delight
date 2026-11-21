@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SSS",
+    "GTG",
+    "SSS"
+  ],
+  "key": {
+    "S": "minecraft:spruce_slab",
+    "T": "minecraft:spruce_trapdoor",
+    "G": "#storagedelight:glass_panes"
+  },
+  "result": {
+    "id": "storagedelight:spruce_cabinet_with_glass_doors"
+  }
+}

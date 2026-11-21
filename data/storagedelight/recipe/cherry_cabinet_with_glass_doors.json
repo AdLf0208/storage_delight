@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SSS",
+    "GTG",
+    "SSS"
+  ],
+  "key": {
+    "S": "minecraft:cherry_slab",
+    "T": "minecraft:cherry_trapdoor",
+    "G": "#storagedelight:glass_panes"
+  },
+  "result": {
+    "id": "storagedelight:cherry_cabinet_with_glass_doors"
+  }
+}

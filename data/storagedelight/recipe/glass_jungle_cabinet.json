@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SSS",
+    "TGT",
+    "SSS"
+  ],
+  "key": {
+    "S": "minecraft:jungle_slab",
+    "T": "minecraft:jungle_trapdoor",
+    "G": "#storagedelight:glass_panes"
+  },
+  "result": {
+    "id": "storagedelight:glass_jungle_cabinet"
+  }
+}

@@ -7,10 +7,10 @@
 #
 # Cargo's name and version are not the mod's identity: horizon-mod.toml is.
 name = "storagedelight"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 license = "MIT"
-description = "Storage Delight for Horizon: barrel-like storage furniture (slice 1, oak)"
+description = "Storage Delight for Horizon: barrel-like storage furniture (twelve wood families)"
 publish = false
 
 [dependencies]

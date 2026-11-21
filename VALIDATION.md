@@ -1,6 +1,36 @@
 # Storage Delight — validation
 
-## The SDK package 0.2.0 (2026-11-18, current)
+## The SDK package 0.2.1 (2026-11-21, current)
+
+Slice 2: all twelve wood families (169 blocks), the wooden furnace fuel and the first in-game run
+of an SDK package for this port. SDK nightly `0a875da91dbb0fdcb7ba8c42c11341aa229af51a`, mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, game 26.3, launcher 0.2.92. Every compile ran through
+`ports/tools/build-slot.sh run` with `BUILD_LOCAL=1`, `CARGO_INCREMENTAL=0`, no `--target-dir`; the
+logs are in `../_shared/evidence/storagedelight/` and `../_shared/evidence/storagedelight-e2e/`.
+
+| Check | Command | Result |
+|---|---|---|
+| runtime red first | `cargo test --offline`, before the model | **11 passed, 1 failed**: `storagedelight:birch_drawer is registered upstream but is not ours` |
+| tests | `cargo test --offline` | **15 passed, 0 failed** |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` | exit 0, **0 warnings** |
+| format | `cargo fmt --check` | clean |
+| package A | `rm -f Cargo.lock && cargo horizon-mod build` | exit 0, 881,594 B |
+| package B | the same again | **`cmp`-identical** (sha256 `719980df…73ca3`) |
+| registry check | `cargo horizon-mod check storagedelight.hmod` | exit 0: `storagedelight 0.2.1 (native-mod, format native-1/0a875da…/e59da90…, for 26.3)`, 881,594 B, SHA-256 `719980df…73ca3` |
+| fits | `… fits storagedelight.hmod --build 0a875da` | exit 0: `0a875da  made for` |
+| fits (other build) | `… --build 0b14f8a` | exit 0: `0b14f8a  fits` |
+| gate | `python3 ports/tools/verify-sdk-package.py storagedelight` | **1/1** |
+| entries | `unzip -Z1` | **1,968**: 1,280 `assets/`, 679 `data/`, `src/` 3, manifest/Cargo.toml/LICENSE/NOTICE/README/uses.json; **no `Cargo.lock`** |
+| in game | `tools/e2e.sh` (launcher-built game, `--offscreen`) | **PASS + `EXIT:0`**, 2,030 s: 169/169 blocks placed/opened/fed/closed/broken, fuel + counterfactual, 169/169 recipes crafted |
+| in game negative | `NEGATIVE=1 tools/e2e.sh` | **FAIL + `EXIT:1`**: `placed minecraft:barrel… expected storagedelight:oak_drawer` |
+| in game selftest | `LIMIT=1 SELFTEST=1 tools/e2e.sh` | **FAIL + `EXIT:1`**: the flipped assertion |
+| log gate | `python3 ports/tools/check-e2e-logs.py storagedelight-e2e --strict` | `logs=3 ok=3` |
+| skills | `python3 ports/tools/check-skills.py --notes ports/storagedelight` | PASS |
+
+The in-game script is `tools/e2e.sh` (blocks, fuel, recipes) and `tools/craft_all.py` (the recipe
+driver); `ports/tools/launcher-game.sh build storagedelight` builds the game the leg runs.
+
+## The SDK package 0.2.0 (2026-11-18, superseded)
 
 Migrated from the retired `.hnmod` (Horizon's mod-API merge #16941, launcher ≥ 0.2.70) to one flat
 `.hmod` at SDK nightly `0b14f8acfd97fa2c750e42795249dcc981178ca4`, mixins
@@ -58,10 +88,8 @@ registry policy for add-ons: its required parent `farmersdelight` is
 `ported-partial` but not yet published to `horizon-rust/horizon-mods`;
 `--ignore-parents` is **READY**.
 
-## Gap
+## Gap (0.2.0, closed by 0.2.1)
 
-**No 0.2.0 in-game run.** `horizon-launcher` is not installed, so the package cannot be compiled
-into a game and there is no `0b14f8a` client to launch. The first task for this port on a machine
-with the launcher is `tools/e2e.sh` (scenario), `CONTROL_GAME=<no-package game>` (the content
-control), then `NEGATIVE=1` and `SELFTEST=1` (the two fail-capable proofs). No in-game claim is made
-in these notes.
+0.2.0 was never run in game (no launcher on the machine then). 0.2.1 is: every block, the fuel
+data and every recipe, with the no-package control game and two fail-capable counterfactuals —
+see the 0.2.1 table above and `../_shared/evidence/storagedelight-e2e/`.
