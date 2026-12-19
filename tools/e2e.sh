@@ -5,7 +5,7 @@
 # A native `.hmod` is compiled into the game by the launcher, so there is no
 # per-port build to point at: GAME must be a game the launcher built with this
 # package,
-#   ports/tools/launcher-game.sh build storagedelight
+#   ports/tools/gh-slice.sh prepare (hosted) storagedelight
 # and CTL a `horizon-ctl` from the same pin. There is no `--dev-mod`: the
 # package carries its content and its code.
 #
@@ -21,12 +21,26 @@
 #   * the furnace-fuel data: a wooden drawer burns (the furnace lights and the
 #     input smelts) and a crimson drawer does not — the mod's own
 #     counterfactual, since the two differ only in their carried data;
+#   * the comparator output: a drawer's fill is its analog signal, read back
+#     from a redstone wire in front of a comparator, equal to the container
+#     formula computed from the slots `ctl container` shows and to a vanilla
+#     barrel holding the same stacks;
+#   * the `OPEN_BARREL` stat: `scoreboard objectives add opened
+#     minecraft.custom:minecraft.open_barrel`, a vanilla barrel's open moves it
+#     (the readout path), a placed-but-never-opened drawer does not, and a
+#     drawer's two opens move it by one each;
+#   * the creative search tab: a typed query filters the port's items by their
+#     English names - "oak drawer" lists exactly the port's blocks whose name
+#     contains it (first: the id-sorted first, every shown id the port's), and a
+#     vanilla name ("apple") lists vanilla items and no storagedelight id;
 #   * every carried recipe is crafted in a real table by `tools/craft_all.py`,
 #     asserting the output id/count, that the ingredients were consumed and
 #     that the grid empties;
 #   * `NEGATIVE=1` places a vanilla barrel where the port block is expected, so
-#     the id assertion must fail; `SELFTEST=1` makes a deliberately false
-#     assertion after the pass. Both prove the checks can fail.
+#     the id assertion must fail; `SELFTEST=1` makes the OPEN_BARREL assertion
+#     deliberately false after the stat leg (the observed score moved, the run
+#     asserts it did not), and `SELFTEST=block` the drawer-at-2,100,0 one at the
+#     end. Both prove the checks can fail.
 #
 # The launch is `--offscreen` (a renderer, no window): at this pin `ctl screen`
 # and `click-slot` time out on an open container menu under `--headless`, and
@@ -34,26 +48,27 @@
 # break leg asserts the loot table's drop.
 set -euo pipefail
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/storagedelight
+CLONE=${CLONE:-$PWD}
+PORT=${PORT:-$CLONE}
 BLOCK_DIR=$PORT/data/storagedelight/horizon/block
 RECIPE_DIR=$PORT/data/storagedelight/recipe
 
 GAME=${GAME:-}
-CTL=${CTL:-$CLONE/ports/_shared/bin/horizon-1d63e0a5/horizon-ctl}
+CTL=${CTL:-$CLONE/ports/_shared/bin/horizon-7ec3f5b/horizon-ctl}
 CONTROL_GAME=${CONTROL_GAME:-}
 RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}
 SOCK=${SOCK:-/tmp/opencode/storagedelight-e2e.sock}
 NEGATIVE=${NEGATIVE:-0}
 SELFTEST=${SELFTEST:-0}
+SHOT_DIR=${SHOT_DIR:-$PORT/target/e2e-shots}
 MOD_BLOCK=storagedelight:oak_drawer
 FUEL_BLOCK=storagedelight:oak_drawer
 STEM_BLOCK=storagedelight:crimson_drawer
 
 [ -n "$GAME" ] || {
     echo "missing GAME: a native .hmod needs the launcher's build of this package" >&2
-    echo "  ports/tools/launcher-game.sh build storagedelight" >&2
-    echo "  eval \"\$(ports/tools/launcher-game.sh env storagedelight)\" && tools/e2e.sh" >&2
+    echo "  ports/tools/gh-slice.sh prepare (hosted) storagedelight" >&2
+    echo "  eval \"\$(ports/tools/hosted workflow env (gh-slice.sh) storagedelight)\" && tools/e2e.sh" >&2
     exit 1
 }
 [ -x "$CTL" ] || { echo "missing horizon-ctl: $CTL" >&2; exit 1; }
@@ -278,11 +293,787 @@ check_fuel() {
     echo "  counterfactual ok: $STEM_BLOCK stays in the fuel slot and the furnace is $(block_name "$x" 100 0)"
 }
 
+# check_stat: the OPEN_BARREL statistic, as upstream's useWithoutItem awards it
+# and as the pin's own container path awards it for vanilla blocks. The
+# scoreboard objective is the readout: `minecraft.custom:minecraft.open_barrel`
+# follows every award of the stat.
+STAT_OBJECTIVE=opened
+stat_score() { # player
+    ctl command "scoreboard players add $1 $STAT_OBJECTIVE 0" >/dev/null
+    ctl command "scoreboard players get $1 $STAT_OBJECTIVE" \
+        | jq -r '.chat[0] // ""' | sed -n 's/.* has \([-0-9]*\).*/\1/p'
+}
+check_stat() { # player
+    local player=$1 x=2 barrel=2 before after placed untouched
+    echo "== OPEN_BARREL stat: an open awards it, a placed drawer does not =="
+    ctl command "scoreboard objectives remove $STAT_OBJECTIVE" >/dev/null 2>&1 || true
+    ctl command "scoreboard objectives add $STAT_OBJECTIVE minecraft.custom:minecraft.open_barrel" >/dev/null \
+        || fail "cannot add the OPEN_BARREL objective"
+    # The readout path itself: a vanilla barrel's open awards the same stat.
+    ctl command "setblock $barrel 100 0 minecraft:barrel" >/dev/null
+    before=$(stat_score "$player")
+    [ -n "$before" ] || fail "cannot read the OPEN_BARREL score"
+    ctl interact $barrel 100 0 up >/dev/null || fail "cannot interact with the vanilla barrel"
+    ctl wait-for screen container --timeout 10 >/dev/null || fail "the vanilla barrel did not open"
+    ctl close >/dev/null
+    ctl wait 5 >/dev/null
+    after=$(stat_score "$player")
+    [ $((after - before)) -eq 1 ] || fail "the vanilla barrel moved OPEN_BARREL $before -> $after, expected +1"
+    echo "  ok   vanilla barrel: OPEN_BARREL $before -> $after"
+    ctl command "setblock $barrel 100 0 minecraft:air" >/dev/null
+    # A placed drawer that is never opened: no award.
+    ctl command "clear @s" >/dev/null
+    ctl give "$MOD_BLOCK" 1 >/dev/null || fail "cannot give $MOD_BLOCK"
+    ctl wait 2 >/dev/null
+    ctl place $x 100 0 --item "$MOD_BLOCK" >/dev/null || fail "cannot place $MOD_BLOCK"
+    ctl wait 10 >/dev/null
+    placed=$(block_name $x 100 0)
+    case "$placed" in "$MOD_BLOCK"*) ;; *) fail "placed $placed at $x 100 0, expected $MOD_BLOCK" ;; esac
+    untouched=$(stat_score "$player")
+    ctl wait 10 >/dev/null
+    [ "$(stat_score "$player")" = "$untouched" ] \
+        || fail "a drawer that was only placed moved OPEN_BARREL from $untouched"
+    echo "  ok   placed, never opened: OPEN_BARREL stays $untouched"
+    # Each open awards one, as vanilla's useWithoutItem does per use.
+    ctl command "clear @s" >/dev/null
+    ctl wait 2 >/dev/null
+    before=$(stat_score "$player")
+    ctl interact $x 100 0 up >/dev/null || fail "cannot interact with $MOD_BLOCK"
+    ctl wait-for screen container --timeout 10 >/dev/null || fail "$MOD_BLOCK did not open"
+    if [ -n "${SHOT_DIR:-}" ]; then
+        mkdir -p "$SHOT_DIR"
+        # The SELFTEST leg runs this too: keep its frame beside the default
+        # leg's instead of overwriting it (both are read-open afterwards).
+        ctl screenshot "$SHOT_DIR/storagedelight-open-menu-$SELFTEST.png" >/dev/null \
+            || fail "cannot take a screenshot of the open $MOD_BLOCK menu"
+        echo "  screenshot: $SHOT_DIR/storagedelight-open-menu-$SELFTEST.png"
+    fi
+    ctl close >/dev/null
+    ctl wait 5 >/dev/null
+    after=$(stat_score "$player")
+    [ $((after - before)) -eq 1 ] || fail "$MOD_BLOCK moved OPEN_BARREL $before -> $after, expected +1"
+    echo "  ok   $MOD_BLOCK: OPEN_BARREL $before -> $after"
+    STAT_BASELINE=$before
+    ctl interact $x 100 0 up >/dev/null || fail "cannot interact with $MOD_BLOCK again"
+    ctl wait-for screen container --timeout 10 >/dev/null || fail "$MOD_BLOCK did not open again"
+    ctl close >/dev/null
+    ctl wait 5 >/dev/null
+    [ "$(stat_score "$player")" = "$((after + 1))" ] \
+        || fail "the second open did not award: $(stat_score "$player"), expected $((after + 1))"
+    echo "  ok   second open: OPEN_BARREL $after -> $((after + 1))"
+    # Leave the field as the block loop expects it.
+    ctl give minecraft:iron_axe 1 >/dev/null || fail "cannot give the axe"
+    ctl wait 2 >/dev/null
+    ctl select minecraft:iron_axe >/dev/null || fail "cannot select the axe"
+    ctl break $x 100 0 >/dev/null || fail "cannot break $MOD_BLOCK"
+    ctl wait 25 >/dev/null
+}
+
+# check_comparator: a container's fill is its analog output, as vanilla's
+# `getAnalogOutputSignal` gives it. A comparator faces the block it reads
+# (facing points at its input) and a redstone wire one step in front carries
+# its output; the wire's `power` state is the value read back.
+wire_power() { # X Y Z
+    ctl block "$1" "$2" "$3" | jq -r '.state // ""' \
+        | sed -n 's/.*power=\([0-9]\{1,2\}\).*/\1/p'
+}
+# The vanilla container signal of the container at X Y Z, from the slots
+# `ctl container` reads back: floor(14 * sum(count / max) / slots) + (stored ? 1 : 0)
+# (`AbstractContainerMenu.getRedstoneSignalFromContainer`; the harness stores
+# apples, whose max stack is 64, in a 27-slot container).
+container_signal() {
+    ctl container "$1" "$2" "$3" | jq -r '
+        ([.slots[]? | select((.count // 0) > 0) | (.count / 64)] | add // 0) as $filled
+        | (($filled / 27) | if . > 1 then 1 else . end) as $fill
+        | (($fill * 14) | floor) + (if $filled > 0 then 1 else 0 end)'
+}
+# poke X: re-place the wire in front of the comparator. A comparator computes
+# only when a neighbour changes (the pin's own redstone test says so), and a
+# bare setblock of the comparator itself tells it nothing.
+poke() {
+    ctl command "setblock $(( $1 + 2 )) 100 0 minecraft:air" >/dev/null
+    ctl command "setblock $(( $1 + 2 )) 100 0 minecraft:redstone_wire" >/dev/null
+    ctl wait 6 >/dev/null
+}
+# assert_comparator X LABEL: place the comparator facing its container, poke it,
+# then require the wire to carry exactly the container formula's value.
+assert_comparator() {
+    local x=$1 label=$2 want got cmp
+    ctl command "setblock $((x+1)) 100 0 minecraft:comparator[facing=west]" >/dev/null
+    poke "$x"
+    want=$(container_signal "$x" 100 0)
+    got=$(wire_power $((x+2)) 100 0)
+    cmp=$(ctl block $((x+1)) 100 0 | jq -r '.state // "none"')
+    [ -n "$got" ] || fail "$label: no power state on the wire at $((x+2))"
+    [ "$got" = "$want" ] || fail "$label: the comparator reads $got, the container formula says $want ($cmp)"
+    echo "  ok   $label: container formula $want, comparator output $got"
+}
+check_comparator() {
+    local x=2 c=3 w=4 bx=6 bc=7 bw=8
+    echo "== comparator: the container's fill is the block's analog output =="
+    ctl command "fill 1 99 -2 9 101 2 minecraft:air" >/dev/null
+    ctl command "fill 1 99 -2 9 99 2 minecraft:stone" >/dev/null
+    ctl command "clear @s" >/dev/null
+    ctl command "kill @e[type=minecraft:item]" >/dev/null
+    # The readout path itself: a redstone block behind the comparator is 15.
+    ctl command "setblock $bx 100 0 minecraft:redstone_block" >/dev/null
+    ctl command "setblock $bc 100 0 minecraft:comparator[facing=west]" >/dev/null
+    poke "$bx"
+    local readout
+    readout=$(wire_power $bw 100 0)
+    [ "$readout" = 15 ] || fail "the readout path is broken: a redstone block reads $readout, expected 15"
+    echo "  ok   readout path: a redstone block reads 15"
+    # The differential: a vanilla barrel with one full stack reads 1.
+    ctl command "setblock $bx 100 0 minecraft:barrel" >/dev/null
+    ctl container "$bx" 100 0 minecraft:apple 64 >/dev/null || fail "cannot fill the vanilla barrel"
+    assert_comparator "$bx" "vanilla barrel, one full stack"
+    [ "$(wire_power $bw 100 0)" = 1 ] || fail "the vanilla barrel reads $(wire_power $bw 100 0), expected 1"
+    ctl give "$MOD_BLOCK" 1 >/dev/null || fail "the content did not provide $MOD_BLOCK"
+    ctl wait 2 >/dev/null
+    ctl place "$x" 100 0 --item "$MOD_BLOCK" >/dev/null || fail "cannot place $MOD_BLOCK"
+    ctl wait 3 >/dev/null
+    # Open once so the container grows to its 27 slots, then close.
+    ctl interact "$x" 100 0 up >/dev/null || fail "cannot interact with $MOD_BLOCK"
+    ctl wait-for screen container --timeout 10 >/dev/null || fail "$MOD_BLOCK did not open"
+    ctl close >/dev/null
+    ctl wait 5 >/dev/null
+    ctl command "setblock $c 100 0 minecraft:comparator[facing=west]" >/dev/null
+    poke "$x"
+    local empty
+    empty=$(wire_power $w 100 0)
+    [ "$empty" = 0 ] || fail "an empty drawer reads $empty, expected 0"
+    echo "  ok   empty drawer: comparator output 0"
+    # The drawer's own output: one full stack in one of 27 slots reads 1 (a
+    # 1-slot view would read 15), all 27 slots read 15.
+    ctl container "$x" 100 0 minecraft:apple 64 >/dev/null || fail "cannot fill the drawer"
+    assert_comparator "$x" "drawer, one full stack"
+    [ "$(wire_power $w 100 0)" = 1 ] || fail "one full stack reads $(wire_power $w 100 0), expected 1"
+    local _i
+    for _i in $(seq 2 27); do ctl container "$x" 100 0 minecraft:apple 64 >/dev/null; done
+    assert_comparator "$x" "drawer, all 27 slots"
+    [ "$(wire_power $w 100 0)" = 15 ] || fail "a full drawer reads $(wire_power $w 100 0), expected 15"
+    # Break the drawer this leg placed: the SELFTEST at the end inverts an
+    # assertion about the block at 2,100,0 being gone, as the block loop leaves it.
+    ctl give minecraft:iron_axe 1 >/dev/null || fail "cannot give the axe"
+    ctl wait 2 >/dev/null
+    ctl select minecraft:iron_axe >/dev/null || fail "cannot select the axe"
+    ctl break "$x" 100 0 >/dev/null || fail "cannot break $MOD_BLOCK after the comparator leg"
+    ctl wait 25 >/dev/null
+    [ "$(block_name "$x" 100 0)" = "minecraft:air" ] || fail "$MOD_BLOCK did not break after the comparator leg"
+}
+
+# check_gui: upstream's screen is vanilla's ChestScreen - the generic_54
+# texture, the block entity's container title and the inventory label - not
+# Horizon's plain panel with the block's name. Two frames are taken in the same
+# leg: an empty oak drawer (the mod screen) and an empty vanilla chest (the
+# differential, the same texture drawn by the vanilla path), then compared.
+#   * every opaque texture texel outside the title/inventory-label bands is
+#     identical in both frames, and identical to the texture itself;
+#   * the title band carries mod-drawn text and differs from the chest's;
+#   * the drawer title is the short container name, not the longer block name.
+# SELFTEST=1 inverts the panel-parity assertion: it must fail.
+check_gui() {
+    local x=2 shot=$SHOT_DIR sfx=${SELFTEST:-0}
+    echo "== screen: upstream's chest texture and container title =="
+    mkdir -p "$shot"
+    ctl command "fill 1 99 -2 6 101 2 minecraft:air" >/dev/null
+    ctl command "fill 1 99 -2 6 99 2 minecraft:stone" >/dev/null
+    ctl command "clear @s" >/dev/null
+    ctl command "kill @e[type=minecraft:item]" >/dev/null
+    ctl give "$MOD_BLOCK" 1 >/dev/null || fail "cannot give $MOD_BLOCK"
+    # Obtaining the block unlocks its recipe/advancement, and the game queues
+    # those as toasts in the top-right corner - over the very panel the frame is
+    # compared against (the toast is gone by the chest frame ten seconds later,
+    # so it is timing, not a panel defect). Each toast lasts 5 s; wait the queue
+    # out before taking the frame.
+    ctl wait 320 >/dev/null
+    ctl place $x 100 0 --item "$MOD_BLOCK" >/dev/null || fail "cannot place $MOD_BLOCK"
+    ctl wait 3 >/dev/null
+    ctl interact $x 100 0 up >/dev/null || fail "cannot interact with $MOD_BLOCK"
+    ctl wait-for screen container --timeout 10 >/dev/null || fail "$MOD_BLOCK did not open for its screen"
+    ctl wait 5 >/dev/null
+    ctl screenshot "$shot/gui-drawer-$sfx.png" >/dev/null || fail "cannot screenshot the $MOD_BLOCK screen"
+    ctl close >/dev/null
+    ctl wait 5 >/dev/null
+    # The differential at the same position: a vanilla chest, the same
+    # three-row chest menu and the same texture drawn by the vanilla path.
+    ctl command "setblock $x 100 0 minecraft:chest" >/dev/null
+    ctl wait 3 >/dev/null
+    ctl interact $x 100 0 up >/dev/null || fail "cannot interact with the vanilla chest"
+    ctl wait-for screen container --timeout 10 >/dev/null || fail "the vanilla chest did not open"
+    ctl wait 5 >/dev/null
+    ctl screenshot "$shot/gui-chest-$sfx.png" >/dev/null || fail "cannot screenshot the chest screen"
+    ctl close >/dev/null
+    ctl wait 5 >/dev/null
+    ctl command "setblock $x 100 0 minecraft:air" >/dev/null
+    ctl command "kill @e[type=minecraft:item]" >/dev/null
+    ctl wait 3 >/dev/null
+    local out rc=0
+    out=$(python3 - "$shot/gui-drawer-$sfx.png" "$shot/gui-chest-$sfx.png" \
+        "$RES/assets/minecraft/textures/gui/container/generic_54.png" "${SELFTEST:-0}" <<'PY'
+import sys
+from PIL import Image
+
+drawer = Image.open(sys.argv[1]).convert("RGB")
+chest = Image.open(sys.argv[2]).convert("RGB")
+tex = Image.open(sys.argv[3]).convert("RGBA")
+selftest = sys.argv[4] == "1"
+TW, TH = 176, 168
+TOP = 3 * 18 + 17          # the first blit's height (rows * 18 + 17)
+INV_V = 126               # the second blit's source v
+tp = tex.load()
+
+# The texture texel each on-screen texel shows, from the screen's two blits.
+def source(x, y):
+    return (x, y) if y < TOP else (x, y + (INV_V - TOP))
+
+# SELFTEST: the same parity check against a deliberately wrong oracle - the
+# texture shifted one texel. A real comparison then reports mismatches, so the
+# assertion "0 differ" fails for the right reason; if it still reports 0, the
+# comparison is vacuous and the run says so instead of claiming success.
+shift = 1 if selftest else 0
+shown = [(x, y, tp[(source(x, y)[0] + shift) % TW, source(x, y)[1]][:3])
+         for y in range(TH - 1) for x in range(TW) if tp[source(x, y)][3] == 255]
+
+# The 16x16 interior of every slot (27 container + 27 inventory + 9 hotbar):
+# the game may draw a hover highlight there, which the texture does not have.
+SLOTS = [(8 + 18 * c, 18 + 18 * r) for r in range(3) for c in range(9)]
+SLOTS += [(8 + 18 * c, 84 + 18 * r) for r in range(3) for c in range(9)]
+SLOTS += [(8 + 18 * c, 142) for c in range(9)]
+
+def in_slot(x, y):
+    return any(sx <= x < sx + 16 and sy <= y < sy + 16 for (sx, sy) in SLOTS)
+
+def band(y):
+    if y < 17:
+        return "title"
+    if 72 <= y <= 84:
+        return "label"
+    return "panel"
+
+# Locate the GUI: it is centred and the GUI scale is an integer, so the origin
+# is exact. (A +/-2 offset window was tried first and is ambiguous: the panel
+# is nearly uniform, so two offsets score within a few texels and each frame
+# picked its own - a 1-pixel misalignment read as a port defect, run
+# 50004672002. Both frames have the same size, so one exact origin serves both.)
+best = None
+for scale in range(1, 7):
+    ox = (drawer.width - TW * scale) // 2
+    oy = (drawer.height - TH * scale) // 2
+    if ox < 0 or oy < 0 or ox + TW * scale > drawer.width or oy + TH * scale > drawer.height:
+        continue
+    dp = drawer.load()
+    hit = sum(1 for (x, y, c) in shown[::5] if dp[ox + x * scale, oy + y * scale] == c)
+    if best is None or hit > best[0]:
+        best = (hit, scale, ox, oy)
+if best is None or best[0] == 0:
+    print("FAIL: the drawer frame does not show the chest texture")
+    sys.exit(1)
+_, scale, ox, oy = best
+dp, cp = drawer.load(), chest.load()
+
+# 1. The drawer draws generic_54 itself (own_background), outside the bands
+#    where text is drawn over it and outside the slot interiors.
+wrong = sum(1 for (x, y, c) in shown
+            if band(y) == "panel" and not in_slot(x, y)
+            and dp[ox + x * scale, oy + y * scale] != c)
+print(f"GUI scale {scale} at {ox},{oy}: {len(shown)} opaque texels, {wrong} outside the text bands differ from generic_54{' (1-texel-shifted oracle for SELFTEST)' if selftest else ''}")
+if selftest:
+    if wrong:
+        print(f"FAIL: selftest-gui: the shifted oracle is detected ({wrong} mismatches); the parity assertion is sensitive (selftest, must fail)")
+        sys.exit(1)
+    print("FAIL: selftest-gui: the shifted oracle still matched, so the parity comparison is vacuous")
+    sys.exit(2)
+if wrong:
+    sys.exit(1)
+
+# 2. The differential: the vanilla chest draws the same texture at the same
+#    place; the titles differ (Drawer vs Chest). The engine's hover highlight
+#    (a 24x24 sprite around the slot under the cursor) is clipped one pixel
+#    differently by the two screen paths at the slot's bottom edge (measured:
+#    16 texels on row 100), and the port can neither draw nor move it, so the
+#    hovered slot's ring is masked here - the texture check above is unmasked.
+#    The cursor sits at the window centre, which is the GUI's centre.
+cx, cy = TW / 2, TH / 2
+hovered = next(((sx, sy) for (sx, sy) in SLOTS if sx <= cx < sx + 16 and sy <= cy < sy + 16), None)
+RING = 4
+def in_ring(x, y):
+    if hovered is None:
+        return False
+    hx, hy = hovered
+    return hx - RING <= x < hx + 16 + RING and hy - RING <= y < hy + 16 + RING
+
+panel_diff = title_diff = masked = 0
+for (x, y, _c) in shown:
+    if in_ring(x, y):
+        masked += 1
+        continue
+    # Below the label band is the player's inventory and hotbar: the engine
+    # draws the items and the selected-slot highlight there, and the two frames
+    # were taken at different moments (measured run 50004672002: item icons and
+    # the hotbar highlight, none of it the port's panel). The texture-parity
+    # check above covers the whole drawer frame unmasked.
+    if y >= 85:
+        masked += 1
+        continue
+    a = dp[ox + x * scale, oy + y * scale]
+    b = cp[ox + x * scale, oy + y * scale]
+    if a == b:
+        continue
+    if band(y) == "panel":
+        panel_diff += 1
+    elif band(y) == "title":
+        title_diff += 1
+print(f"drawer vs vanilla chest (hovered slot {hovered}; the ring and the inventory/hotbar area masked, {masked} texels): {panel_diff} panel texels differ (must be 0), {title_diff} title texels differ (must be > 0)")
+if panel_diff:
+    print("FAIL: the drawer panel differs from the vanilla chest's")
+    sys.exit(1)
+if title_diff == 0:
+    print("FAIL: the drawer title band is identical to the chest's")
+    sys.exit(1)
+
+# 3. The title is the short container name: "Drawer" ends well left of where
+#    the block's own name "Oak Drawer" would.
+right = max((x for (x, y, c) in shown
+             if band(y) == "title" and dp[ox + x * scale, oy + y * scale] != c), default=0)
+print(f"drawer title rightmost text texel column: {right} (upstream 'Drawer' < 52; 'Oak Drawer' would pass 55)")
+if right >= 52:
+    print("FAIL: the drawer title is too wide to be the container name")
+    sys.exit(1)
+
+# 4. The inventory label is drawn by the mod too (own_labels hides Horizon's).
+label = any(dp[ox + x * scale, oy + y * scale] != c
+            for (x, y, c) in shown if band(y) == "label")
+print(f"inventory label text drawn: {label}")
+if not label:
+    print("FAIL: no inventory label text")
+    sys.exit(1)
+print("PASS: the screen draws generic_54, the container title and the inventory label")
+PY
+) || rc=$?
+    echo "$out" | sed 's/^/  /'
+    return $rc
+}
+
+# facing_of X Y Z: the `facing` property of the block state at a position.
+facing_of() { block_name "$1" "$2" "$3" | sed -n 's/.*facing=\([a-z]*\).*/\1/p'; }
+
+# check_placement [selftest]: our furniture only ever faces horizontally, as
+# upstream's `HORIZONTAL_FACING` does, while the barrel template it is built on
+# faces the clicked face. The differential is a vanilla barrel clicked on the
+# same up face (it faces up); a side click keeps the clicked face. SELFTEST=1
+# inverts the up-face assertion: it must fail.
+check_placement() {
+    local mode=${1:-default} x=1 y=100 z=0
+    echo "== placement: the furniture never faces up or down =="
+    ctl command "fill $((x-1)) 99 -1 $((x+2)) 102 1 minecraft:air" >/dev/null
+    ctl command "fill $((x-1)) 99 -1 $((x+2)) 99 1 minecraft:stone" >/dev/null
+    ctl command "clear @s" >/dev/null
+    ctl wait 2 >/dev/null
+    # One block away (x=1 from the placer at 0.5): the aim at the floor's up
+    # face is a steep look down (pitch ~58), so vanilla's barrel really takes
+    # facing=up. Two blocks away the horizontal part of the look wins and the
+    # differential would not test the vertical click.
+    echo "  placer: $(ctl state | jq -c '.player | {position, eye, yaw, pitch}')"
+    ctl give minecraft:barrel 1 >/dev/null || fail "cannot give minecraft:barrel"
+    ctl wait 2 >/dev/null
+    # Aim first and let a tick pass: the click reads the rotation of the tick it
+    # runs on, so an aim in the same command as the click is one tick too late
+    # (measured: a steep down-aim still placed the barrel facing west).
+    ctl look-at-block $x 99 $z up >/dev/null || fail "cannot aim at the floor's up face"
+    ctl wait 2 >/dev/null
+    ctl place "$x" "$y" "$z" --item minecraft:barrel >/dev/null || fail "cannot place the vanilla barrel"
+    ctl wait 3 >/dev/null
+    echo "  after the click: $(ctl state | jq -c '.player | {yaw, pitch}')"
+    local barrel
+    barrel=$(facing_of "$x" "$y" "$z")
+    [ "$barrel" = up ] \
+        || fail "the vanilla barrel clicked on the up face reads facing='$barrel', expected up (the leg is not testing the up face)"
+    echo "  ok   vanilla barrel, up face: facing=$barrel"
+    ctl command "setblock $x $y $z minecraft:air" >/dev/null
+    # Our furniture, the same click: horizontal.
+    ctl give "$MOD_BLOCK" 1 >/dev/null || fail "cannot give $MOD_BLOCK"
+    ctl wait 2 >/dev/null
+    ctl look-at-block $x 99 $z up >/dev/null || fail "cannot aim at the floor's up face again"
+    ctl wait 2 >/dev/null
+    ctl place "$x" "$y" "$z" --item "$MOD_BLOCK" >/dev/null || fail "cannot place $MOD_BLOCK"
+    ctl wait 3 >/dev/null
+    local facing
+    facing=$(facing_of "$x" "$y" "$z")
+    case "$facing" in
+        north|south|west|east) ;;
+        *) fail "$MOD_BLOCK clicked on the up face reads facing='$facing', expected a horizontal facing" ;;
+    esac
+    echo "  ok   $MOD_BLOCK, up face: facing=$facing (horizontal)"
+    if [ "$mode" = selftest ]; then
+        echo "the drawer's facing is $facing; this run asserts it is up"
+        echo "FAIL: selftest-place: the flipped facing assertion (the drawer faces up) failed the run, as required (selftest, must fail)" >&2
+        return 1
+    fi
+    ctl command "setblock $x $y $z minecraft:air" >/dev/null
+    # A side click keeps the clicked face: no floor under the target, a stone
+    # east of it, so the click lands on that support's west face.
+    ctl command "setblock $x 99 $z minecraft:air" >/dev/null
+    ctl command "setblock $((x+1)) $y $z minecraft:stone" >/dev/null
+    ctl give "$MOD_BLOCK" 1 >/dev/null || fail "cannot give $MOD_BLOCK again"
+    ctl wait 2 >/dev/null
+    ctl look-at-block $((x+1)) $y $z west >/dev/null || fail "cannot aim at the side support"
+    ctl wait 2 >/dev/null
+    ctl place "$x" "$y" "$z" --item "$MOD_BLOCK" >/dev/null || fail "cannot place $MOD_BLOCK against the side"
+    ctl wait 3 >/dev/null
+    local side
+    side=$(facing_of "$x" "$y" "$z")
+    [ "$side" = west ] \
+        || fail "$MOD_BLOCK clicked on an east support reads facing='$side', expected west (the clicked face)"
+    echo "  ok   $MOD_BLOCK, side face: facing=$side (the clicked face)"
+    ctl command "setblock $x $y $z minecraft:air" >/dev/null
+    ctl command "setblock $((x+1)) $y $z minecraft:air" >/dev/null
+}
+
+# creative_origin PNG: print "SCALE OX OY" - the GUI scale and the creative
+# panel's top-left corner in GUI pixels, matched from one creative-screen
+# frame against tab_items.png (the selected item tab's background). The panel
+# is centred (`centered_origin`, trunc), so each scale has one candidate origin
+# and the texture match picks the scale; a +/-2 window guards the truncation
+# against a framebuffer that is not a multiple of the scale.
+creative_origin() {
+    python3 - "$1" "$RES/assets/minecraft/textures/gui/container/creative_inventory/tab_items.png" <<'PY'
+import sys
+from PIL import Image
+
+shot = Image.open(sys.argv[1]).convert("RGB")
+tex = Image.open(sys.argv[2]).convert("RGBA")
+W, H = shot.size
+TW, TH = 195, 136
+tp, sp = tex.load(), shot.load()
+sample = [(x, y) for y in range(TH) for x in range(TW) if tp[x, y][3] == 255][::5]
+best = None
+for scale in range(1, 7):
+    # gui_scaled_size: the GUI size is the framebuffer divided by the scale, rounded up.
+    gw, gh = -(-W // scale), -(-H // scale)
+    if gw < TW or gh < TH:
+        continue
+    ox, oy = int((gw - TW) / 2.0), int((gh - TH) / 2.0)
+    for dx in range(-2, 3):
+        for dy in range(-2, 3):
+            px, py = (ox + dx) * scale, (oy + dy) * scale
+            if px < 0 or py < 0 or px + TW * scale > W or py + TH * scale > H:
+                continue
+            hit = sum(1 for (x, y) in sample if sp[px + x * scale, py + y * scale] == tp[x, y][:3])
+            if best is None or hit > best[0]:
+                best = (hit, scale, ox + dx, oy + dy)
+if best is None or best[0] * 10 < len(sample) * 3:
+    print(f"FAIL: the creative panel is not in the {W}x{H} frame", file=sys.stderr)
+    sys.exit(1)
+hit, scale, ox, oy = best
+print(f"  frame {W}x{H}: GUI scale {scale}, origin {ox},{oy} ({hit}/{len(sample)} sampled texels match tab_items)", file=sys.stderr)
+print(scale, ox, oy)
+PY
+}
+
+# creative_take SLOT: click a creative display slot, print the id of the stack
+# it put on the carried stack, then clear it with a right click on the same
+# slot (the display slot cannot hold it: a right click takes one off the carried
+# stack, and at zero it is cleared) so the next read starts empty.
+# `ctl menu`'s own slot list cannot read the display slots at this pin:
+# `slot_mut` routes 900+ to the mount menu's scratch slot, so the carried stack
+# (`ctl inventory`) is the readout.
+creative_take() {
+    ctl click-slot "$1" >/dev/null || fail "cannot click creative slot $1"
+    ctl wait 1 >/dev/null
+    local got
+    got=$(ctl inventory | jq -r '.carried.item // "none"')
+    if [ "$got" != none ]; then
+        ctl click-slot "$1" right >/dev/null || fail "cannot clear the carried stack from slot $1"
+        ctl wait 1 >/dev/null
+        [ "$(ctl inventory | jq -r '.carried.item // "none"')" = none ] \
+            || fail "the carried stack did not clear from slot $1"
+    fi
+    echo "$got"
+}
+
+# check_creative_tab [selftest]: the carried creative tab, read back in game.
+# Vanilla fills page 0 (14 tab slots), so the mods' tabs start on page 1
+# (`mod_content.rs` `creative_tabs`: slot i%10, page 1 + i/10); this port's tab
+# is the first mod tab, at the top row's first column.
+#   * the GUI origin comes from one creative-screen screenshot (above);
+#   * the tab is found by trial-clicking the ten tab rectangles of page 1
+#     until the first display slot (900) holds storagedelight:oak_drawer;
+#   * every page's display slots (900..944, 45 a page) are read one by one and
+#     must equal data/storagedelight/horizon/creative_tab/storagedelight.json
+#     in order (169 ids: 45, 45, 45, 34), scrolling five rows a page.
+# SELFTEST=1 inverts the first-id assertion: it must fail.
+check_creative_tab() {
+    local mode=${1:-default} sfx=${SELFTEST:-0} shot=$SHOT_DIR
+    local json=$PORT/data/storagedelight/horizon/creative_tab/storagedelight.json
+    echo "== creative tab: the carried 169 ids, in upstream order, read back in game =="
+    mkdir -p "$shot"
+    ctl command "gamemode creative @s" >/dev/null || fail "cannot switch the player to creative"
+    ctl command "clear @s" >/dev/null
+    ctl wait 3 >/dev/null
+    ctl open-inventory >/dev/null || fail "cannot open the inventory"
+    ctl wait 3 >/dev/null
+    ctl screenshot "$shot/creative-screen-$sfx.png" >/dev/null || fail "cannot screenshot the creative screen"
+    local geom scale ox oy
+    geom=$(creative_origin "$shot/creative-screen-$sfx.png") || fail "cannot locate the creative screen in the frame"
+    read -r scale ox oy <<<"$geom"
+
+    # Vanilla's tabs are all on page 0, so page 1 carries the mods' tabs; the
+    # page buttons sit 50 GUI pixels above the panel, 20x20 at each side.
+    ctl click-at $(( ox + 185 )) $(( oy - 40 )) >/dev/null || fail "cannot click the next-page button"
+    ctl wait 2 >/dev/null
+    # Documented limitation: the display slots are not the menu's own slots.
+    echo "  ctl menu slot ids on the tab: $(ctl menu | jq -c '[.slots[]?.slot]')"
+
+    local found=0 col row x y got
+    for row in top bottom; do
+        for col in 0 1 2 3 4; do
+            x=$(( ox + col * 27 + 13 ))
+            if [ "$row" = top ]; then y=$(( oy - 28 + 16 )); else y=$(( oy + 136 - 4 + 16 )); fi
+            ctl click-at "$x" "$y" >/dev/null || fail "cannot click the tab at $row,$col"
+            ctl wait 2 >/dev/null
+            got=$(creative_take 900)
+            echo "  tab $row,$col at $x,$y: first display slot = $got"
+            if [ "$got" = "$MOD_BLOCK" ]; then found=1; break 2; fi
+        done
+    done
+    [ "$found" = 1 ] \
+        || fail "no creative-tab readback: no page-1 tab rectangle shows $MOD_BLOCK (ctl menu lists slots $(ctl menu | jq -c '[.slots[]?.slot]'))"
+
+    if [ "$mode" = selftest ]; then
+        echo "the first creative-tab slot is $got; this run asserts it is not $MOD_BLOCK"
+        if [ "$got" = "$MOD_BLOCK" ]; then
+            echo "FAIL: selftest-creative: the flipped first-id assertion failed the run, as required (selftest: must fail)" >&2
+            return 1
+        fi
+        echo "SELFTEST run did not fail: the flipped first-id assertion is vacuous" >&2
+        return 2
+    fi
+
+    local -a want
+    mapfile -t want < <(jq -r '.items[]' "$json")
+    local total=${#want[@]}
+    local hidden=$(( (total + 8) / 9 - 5 ))
+    local row=0 i idx expected page=0
+    local -a rows=(0)
+    # The scrollbar moves one row a wheel notch and clamps at the end
+    # (`first_row` = round(scroll * hidden_rows)), so the last page can overlap
+    # the one before it when hidden_rows is not a multiple of 5.
+    while [ "$row" -lt "$hidden" ]; do
+        row=$(( row + 5 )); [ "$row" -gt "$hidden" ] && row=$hidden
+        rows+=("$row")
+    done
+    for row in "${rows[@]}"; do
+        page=$(( page + 1 ))
+        for i in $(seq 0 44); do
+            idx=$(( row * 9 + i ))
+            expected=none
+            if [ "$idx" -lt "$total" ]; then expected=${want[$idx]}; fi
+            got=$(creative_take $(( 900 + i )))
+            [ "$got" = "$expected" ] \
+                || fail "creative page $page (first row $row), display slot $i: $got, expected $expected"
+        done
+        local last=$(( row * 9 + 44 ))
+        [ "$last" -ge "$total" ] && last=$(( total - 1 ))
+        echo "  ok   page $page: first row $row, display slots = items $(( row * 9 ))..$last of the carried order"
+        if [ "$page" -lt "${#rows[@]}" ]; then
+            ctl scroll-at $(( ox + 100 )) $(( oy + 60 )) -5 >/dev/null || fail "cannot scroll the creative page"
+            ctl wait 2 >/dev/null
+        fi
+    done
+    echo "  ok   the creative tab shows all $total carried ids in upstream order"
+    ctl close >/dev/null
+    ctl command "gamemode survival @s" >/dev/null || fail "cannot switch back to survival"
+    ctl wait 2 >/dev/null
+}
+
+# search_take: the ids the search tab displays on its first page, in order, read
+# one display slot at a time through the carried stack (`creative_take`). Stops
+# at the first empty slot; the page is 45 display slots (900..944).
+search_take() {
+    local i got
+    for i in $(seq 0 44); do
+        got=$(creative_take $(( 900 + i )))
+        [ "$got" = none ] && return 0
+        echo "$got"
+    done
+}
+
+# search_expected QUERY: the port's ids whose English name contains QUERY
+# (case-insensitively), in the order the search tab lists them. The mod's items
+# are appended to the search index in item-id order (`mod_content.rs` sorts
+# `items` by id before they join the search tab), so ids sort, not the carried
+# creative-tab order.
+search_expected() {
+    local q=${1,,} id name
+    while IFS= read -r id; do
+        name=${NAMES[$id]:-}
+        [ -n "$name" ] || continue
+        if [[ ${name,,} == *"$q"* ]]; then echo "$id"; fi
+    done < <(printf '%s\n' "${!NAMES[@]}" | sort)
+}
+
+# check_creative_search [selftest]: the creative search tab, read back in game.
+# The search tab is the top row's sixth tab (column 6: `Creative::tab_position`
+# right-aligns columns >= 5, and `creative-inventory.json` has SEARCH TOP 6);
+# its field is the 80x9 EditBox at (82, 6), focused when the tab is selected.
+# Typing filters the display slots by name; the carried stack reads each one.
+#   * "oak drawer" must list exactly the port's blocks whose English name
+#     contains it, in item-id order - so every shown id is a storagedelight id
+#     whose name contains the query;
+#   * "apple" (a vanilla item's name) is the counterfactual: the tab lists
+#     vanilla items and no storagedelight id.
+# SELFTEST=1 inverts the first-id assertion: it must fail.
+check_creative_search() {
+    local mode=${1:-default} sfx=${SELFTEST:-0} shot=$SHOT_DIR
+    echo "== creative search: a typed query filters the port's items by name =="
+    mkdir -p "$shot"
+    # A SELFTEST leg can start with the creative screen still open (the
+    # creative-tab inversion returns before closing it); close whatever is open.
+    ctl close >/dev/null 2>&1 || true
+    ctl wait 2 >/dev/null
+    ctl command "gamemode creative @s" >/dev/null || fail "cannot switch the player to creative"
+    ctl command "clear @s" >/dev/null
+    ctl wait 3 >/dev/null
+    ctl open-inventory >/dev/null || fail "cannot open the inventory"
+    ctl wait 3 >/dev/null
+    ctl screenshot "$shot/creative-search-screen-$sfx.png" >/dev/null || fail "cannot screenshot the creative screen"
+    local geom scale ox oy
+    geom=$(creative_origin "$shot/creative-search-screen-$sfx.png") || fail "cannot locate the creative screen in the frame"
+    read -r scale ox oy <<<"$geom"
+    ctl click-at $(( ox + 169 + 13 )) $(( oy - 28 + 16 )) >/dev/null || fail "cannot click the search tab"
+    ctl wait 2 >/dev/null
+    ctl click-at $(( ox + 82 + 2 )) $(( oy + 6 + 4 )) >/dev/null || fail "cannot click the search field"
+    ctl wait 1 >/dev/null
+    ctl type "oak drawer" >/dev/null || fail "cannot type the query"
+    ctl wait 5 >/dev/null
+    ctl screenshot "$shot/creative-search-results-$sfx.png" >/dev/null || fail "cannot screenshot the search results"
+
+    local id
+    local -a shown=() want=()
+    while IFS= read -r id; do shown+=("$id"); done < <(search_take)
+    while IFS= read -r id; do want+=("$id"); done < <(search_expected "oak drawer")
+    local first=${shown[0]:-none}
+    echo "  query 'oak drawer': ${#shown[@]} shown, first $first; expected ${#want[@]}, first ${want[0]:-none}"
+    [ "${#want[@]}" -gt 0 ] || fail "no carried name contains 'oak drawer'"
+
+    if [ "$mode" = selftest ]; then
+        echo "the first creative-search slot is $first; this run asserts it is not ${want[0]}"
+        if [ "$first" = "${want[0]}" ]; then
+            echo "FAIL: selftest-search: the flipped first-id assertion failed the run, as required (selftest: must fail)" >&2
+            return 1
+        fi
+        echo "SELFTEST run did not fail: the flipped search assertion is vacuous" >&2
+        return 2
+    fi
+
+    [ "${#shown[@]}" = "${#want[@]}" ] \
+        || fail "the search for 'oak drawer' shows ${#shown[@]} ids, expected ${#want[@]}: ${shown[*]}"
+    local j
+    for j in "${!shown[@]}"; do
+        [ "${shown[$j]}" = "${want[$j]}" ] \
+            || fail "search result $j is ${shown[$j]}, expected ${want[$j]} (shown: ${shown[*]})"
+    done
+    for id in "${shown[@]}"; do
+        case "$id" in
+            storagedelight:*) ;;
+            *) fail "the search shows $id, which is not a storagedelight id" ;;
+        esac
+        local lname=${NAMES[$id]:-}
+        lname=${lname,,}
+        [[ $lname == *"oak drawer"* ]] \
+            || fail "$id's name '${NAMES[$id]:-}' does not contain the query"
+    done
+    echo "  ok   every shown id is the port's and its name contains the query"
+
+    # Counterfactual: a vanilla item's name lists vanilla items only.
+    # Clear the query by selecting another tab: `Creative::select` empties the
+    # search box on a tab change, while `ctl type '\b'` types the two literal
+    # characters (the control handler only reads `\b` as backspace on some
+    # screens). The hotbar tab sits beside the search tab on every page.
+    ctl click-at $(( ox + 142 + 13 )) $(( oy - 28 + 16 )) >/dev/null || fail "cannot click the hotbar tab"
+    ctl wait 2 >/dev/null
+    ctl click-at $(( ox + 169 + 13 )) $(( oy - 28 + 16 )) >/dev/null || fail "cannot click the search tab again"
+    ctl wait 2 >/dev/null
+    ctl type "apple" >/dev/null || fail "cannot type the counterfactual query"
+    ctl wait 5 >/dev/null
+    local -a vanilla=()
+    while IFS= read -r id; do vanilla+=("$id"); done < <(search_take)
+    [ "${#vanilla[@]}" -gt 0 ] || fail "the counterfactual query 'apple' shows nothing, so it proves nothing"
+    for id in "${vanilla[@]}"; do
+        case "$id" in
+            storagedelight:*) fail "the vanilla query 'apple' shows the port's $id" ;;
+        esac
+    done
+    echo "  counterfactual: 'apple' shows ${#vanilla[@]} vanilla ids, no storagedelight id (first ${vanilla[0]})"
+
+    ctl close >/dev/null
+    ctl command "gamemode survival @s" >/dev/null || fail "cannot switch back to survival"
+    ctl wait 2 >/dev/null
+}
+
 cd "$SCRATCH"
 if [ -n "$CONTROL_GAME" ]; then control_leg; fi
 
 echo "== launch (survival, the launcher-built package) =="
 launch "$GAME" StorageDelightE2E
+
+# Development scoping (never set in a recorded run): ONLY=<phase> runs just
+# that phase after the launch; the recorded evidence run uses no ONLY and no
+# LIMIT. It is ignored in the SELFTEST leg, which must reach its inversion.
+ONLY=${ONLY:-}
+if [ -n "$ONLY" ] && [ "$SELFTEST" = 0 ]; then
+    case "$ONLY" in
+        creative) check_creative_tab ;;
+        search) check_creative_search ;;
+        *) fail "unknown ONLY phase: $ONLY" ;;
+    esac
+    echo "PASS: ONLY=$ONLY development run"
+    exit 0
+fi
+
+PLAYER=$(ctl status | jq -r '.server.name // empty')
+[ -n "$PLAYER" ] || fail "the status reply names no player"
+check_stat "$PLAYER"
+if [ "$SELFTEST" = 1 ]; then
+    echo "== SELFTEST: deliberately false assertions must fail the run =="
+    gui_rc=0
+    check_gui || gui_rc=$?
+    if [ "$gui_rc" != 1 ]; then
+        echo "SELFTEST run did not fail: the shifted-oracle screen assertion is vacuous (rc=$gui_rc)" >&2
+        exit 2
+    fi
+    now=$(stat_score "$PLAYER")
+    echo "the OPEN_BARREL score is $now; this run asserts it did not move from $STAT_BASELINE"
+    if [ "$now" = "$STAT_BASELINE" ]; then
+        echo "SELFTEST run did not fail: the flipped OPEN_BARREL assertion is vacuous" >&2
+        exit 2
+    fi
+    place_rc=0
+    check_placement selftest || place_rc=$?
+    if [ "$place_rc" != 1 ]; then
+        echo "SELFTEST run did not fail: the flipped facing assertion is vacuous (rc=$place_rc)" >&2
+        exit 2
+    fi
+    creative_rc=0
+    check_creative_tab selftest || creative_rc=$?
+    if [ "$creative_rc" != 1 ]; then
+        echo "SELFTEST run did not fail: the flipped creative-tab assertion is vacuous (rc=$creative_rc)" >&2
+        exit 2
+    fi
+    search_rc=0
+    check_creative_search selftest || search_rc=$?
+    if [ "$search_rc" != 1 ]; then
+        echo "SELFTEST run did not fail: the flipped search assertion is vacuous (rc=$search_rc)" >&2
+        exit 2
+    fi
+    echo "FAIL: SELFTEST run: the flipped screen, OPEN_BARREL, facing, creative-tab and search assertions failed the run, as required (selftest, must fail)" >&2
+    exit 1
+fi
+check_gui || fail "the screen is not upstream's chest screen with its container title"
+check_placement || fail "the furniture took a vertical facing"
+check_creative_tab || fail "the creative tab does not show the carried ids in order"
+check_creative_search || fail "the creative search tab does not show the port's matching names"
 
 BLOCKS=$(cd "$BLOCK_DIR" && for f in *.json; do echo "storagedelight:${f%.json}"; done | sort)
 [ -n "$BLOCKS" ] || fail "the package declares no blocks"
@@ -315,19 +1106,20 @@ CHECKED=$(echo "$BLOCKS" | wc -l)
 echo "block PASS: $CHECKED of $TOTAL blocks placed, opened (27 slots, open true->false), fed and broken"
 
 check_fuel
+check_comparator
 
 echo "== recipes: every carried recipe crafts in a real table =="
 python3 -u "$PORT/tools/craft_all.py" "$SOCK" "$CTL" 8 100 0 "$RECIPE_DIR" \
     || fail "the recipe pass failed"
 
-echo "PASS: $CHECKED blocks place/open/read/break, the wooden ones burn as 300-tick fuel while a crimson stem does not, and every carried recipe crafts with its ingredients consumed"
+echo "PASS: $CHECKED blocks place/open/read/break, the wooden ones burn as 300-tick fuel while a crimson stem does not, the comparator reads each container's fill as a vanilla barrel's, and every carried recipe crafts with its ingredients consumed"
 
-if [ "$SELFTEST" = 1 ]; then
-    echo "== SELFTEST: a deliberately false assertion must fail the run =="
+if [ "$SELFTEST" = block ]; then
+    echo "== SELFTEST=block: a deliberately false assertion must fail the run =="
     after=$(ctl block 2 100 0)
     echo "the broken drawer at 2,100,0 reads $after; this run asserts it is still storagedelight:oak_drawer"
     if ! jq -e '.block == "storagedelight:oak_drawer"' <<<"$after" >/dev/null 2>&1; then
-        echo "FAIL: SELFTEST run: the flipped assertion (the drawer is still placed) failed the run, as required" >&2
+        echo "FAIL: SELFTEST run: the flipped assertion (the drawer is still placed) failed the run, as required (selftest: must fail)" >&2
         exit 1
     fi
     echo "SELFTEST run did not fail: the assertion is vacuous" >&2

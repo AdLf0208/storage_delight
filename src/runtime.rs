@@ -261,12 +261,40 @@ pub fn block_entity_id(block: &str) -> Option<&str> {
     is_our_block(block).then_some(block)
 }
 
-/// A vanilla chest panel is 176 wide and 166 high.
+/// The screen upstream draws: vanilla's `ChestScreen` over a three-row chest
+/// menu - 176 wide and `114 + rows * 18` high (168), not Horizon's 166 panel.
 pub const SCREEN_WIDTH: f32 = 176.0;
-pub const SCREEN_HEIGHT: f32 = 166.0;
+pub const SCREEN_HEIGHT: f32 = 168.0;
 /// The player inventory's first row and left column on a 3-row chest screen.
 pub const INVENTORY_Y: f32 = 84.0;
 pub const INVENTORY_X: f32 = 8.0;
+
+/// The GUI texture upstream's vanilla `ContainerScreen` draws
+/// (`ChestScreen.CONTAINER_BACKGROUND`). Upstream ships no `textures/gui` of
+/// its own - the pack jar and the repository have only block textures - so the
+/// chest texture *is* the upstream screen.
+pub const GUI_TEXTURE: &str = "gui/container/generic_54";
+/// The menu's container rows (`ChestMenu.threeRows`).
+pub const CONTAINER_ROWS: usize = 3;
+/// The top blit's height: the container's rows plus the title strip
+/// (`rows * 18 + 17`); the inventory's part follows from v = 126.
+pub fn screen_top_height() -> f32 {
+    CONTAINER_ROWS as f32 * 18.0 + 17.0
+}
+/// The second blit's source v: the player inventory's part of the texture.
+pub const INVENTORY_TEXTURE_V: f32 = 126.0;
+/// The title's top left, from the screen's top left (`ContainerScreen`).
+pub const TITLE_AT: [f32; 2] = [8.0, 6.0];
+/// The title and inventory label's colour (`GuiGraphics`, `0xFF404040`).
+pub const LABEL_COLOR: u32 = 0xFF40_4040;
+/// The inventory label's y, from the screen's top left (`imageHeight - 94`,
+/// as vanilla's `ContainerScreen` places it).
+pub fn inventory_label_y() -> f32 {
+    SCREEN_HEIGHT - 94.0
+}
+/// The inventory label's translation key and its English fallback.
+pub const INVENTORY_LABEL_KEY: &str = "container.inventory";
+pub const INVENTORY_LABEL: &str = "Inventory";
 
 /// Where container slot `index` sits on the screen: the 9x3 grid a
 /// `ChestMenu` uses (`8 + 18 * column`, `18 + 18 * row`). `None` past 27.
@@ -280,6 +308,216 @@ pub fn slot_position(index: usize) -> Option<[f32; 2]> {
 /// The screen's slot list, in container-slot order.
 pub fn screen_slots() -> Vec<Option<[f32; 2]>> {
     (0..SLOTS).map(slot_position).collect()
+}
+
+/// The custom stat a drawer or cabinet's open awards (`Stats.OPEN_BARREL`);
+/// the scoreboard criterion that follows it is
+/// `minecraft.custom:minecraft.open_barrel`.
+pub const OPEN_BARREL_STAT: &str = "minecraft:open_barrel";
+
+/// The volume every furniture open/close sound plays at (upstream's `0.5F`).
+pub const SOUND_VOLUME: f32 = 0.5;
+
+/// The vanilla sound set a furniture kind plays, as upstream's block entities
+/// choose it: the barrel's for drawers, drawer-with-books, small drawers,
+/// countertop cabinets and the pale-oak cabinet; the wooden trapdoor's for
+/// drawer-with-door, bookshelf-with-door, glass cabinets, cabinet variants and
+/// single-door cabinets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoundFamily {
+    Barrel,
+    Trapdoor,
+}
+
+/// A furniture kind: one upstream block-entity class, and so one container
+/// title and one sound family. The wood never decides either.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Furniture {
+    Drawer,
+    DrawerDoor,
+    DrawerBooks,
+    SmallDrawers,
+    BookshelfDoor,
+    GlassCabinet,
+    CabinetVariant,
+    CabinetCountertop,
+    Cabinet,
+}
+
+impl Furniture {
+    /// The container title upstream's block entity gives this kind
+    /// (`Component.translatable`), and its English text from the shipped lang.
+    pub const fn title_key(self) -> &'static str {
+        match self {
+            Self::Drawer => "container.storagedelight.drawer",
+            Self::DrawerDoor => "container.storagedelight.drawer_door",
+            Self::DrawerBooks => "container.storagedelight.drawer_books",
+            Self::SmallDrawers => "container.storagedelight.small_drawers",
+            Self::BookshelfDoor => "container.storagedelight.bookshelf_door",
+            Self::GlassCabinet => "container.storagedelight.glass_cabinet",
+            Self::CabinetVariant => "container.storagedelight.cabinet_variant",
+            Self::CabinetCountertop => "container.storagedelight.cabinet_countertop",
+            Self::Cabinet => "container.storagedelight.cabinet",
+        }
+    }
+
+    /// The English text of [`title_key`](Self::title_key) from the port's
+    /// carried `en_us.json` (the fallback when no language layer answers).
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Drawer => "Drawer",
+            Self::DrawerDoor => "Drawer with Door",
+            Self::DrawerBooks => "Drawer with Books",
+            Self::SmallDrawers => "Small Drawers",
+            Self::BookshelfDoor => "Bookshelf with Door",
+            Self::GlassCabinet => "Glass Cabinet",
+            Self::CabinetVariant | Self::Cabinet => "Cabinet",
+            Self::CabinetCountertop => "Cabinet with Countertop",
+        }
+    }
+
+    /// The vanilla open/close sound set this kind's block entity plays.
+    pub const fn sound_family(self) -> SoundFamily {
+        match self {
+            Self::Drawer
+            | Self::DrawerBooks
+            | Self::SmallDrawers
+            | Self::CabinetCountertop
+            | Self::Cabinet => SoundFamily::Barrel,
+            Self::DrawerDoor | Self::BookshelfDoor | Self::GlassCabinet | Self::CabinetVariant => {
+                SoundFamily::Trapdoor
+            }
+        }
+    }
+}
+
+/// The furniture kind of a registered block, or `None` outside the port. It is
+/// upstream's block class (and so its block entity), never the wood.
+#[must_use]
+pub fn furniture_of(block: &str) -> Option<Furniture> {
+    if !is_our_block(block) {
+        return None;
+    }
+    let path = &block[MOD_ID.len() + 1..];
+    Some(if path == "pale_oak_cabinet" {
+        Furniture::Cabinet
+    } else if path.ends_with("_countertop") {
+        Furniture::CabinetCountertop
+    } else if path.ends_with("_drawer_with_books") {
+        Furniture::DrawerBooks
+    } else if path.ends_with("_drawer_with_door") {
+        Furniture::DrawerDoor
+    } else if path.ends_with("_drawer") {
+        Furniture::Drawer
+    } else if path.starts_with("small_") && path.ends_with("_drawers") {
+        Furniture::SmallDrawers
+    } else if path.ends_with("_bookshelf_with_door") {
+        Furniture::BookshelfDoor
+    } else if path.starts_with("glass_") && path.ends_with("_cabinet") {
+        Furniture::GlassCabinet
+    } else if path.ends_with("_cabinet_with_glass_doors") || path.ends_with("_single_door_cabinet")
+    {
+        Furniture::CabinetVariant
+    } else {
+        return None;
+    })
+}
+
+/// The sound family of a registered block, or `None` outside the port.
+pub fn sound_family(block: &str) -> Option<SoundFamily> {
+    furniture_of(block).map(Furniture::sound_family)
+}
+
+/// The container title key of a registered block, or `None` outside the port.
+pub fn title_key(block: &str) -> Option<&'static str> {
+    furniture_of(block).map(Furniture::title_key)
+}
+
+/// The English container title of a registered block, or `None` outside the
+/// port: the fallback when the client's language layer has no entry.
+pub fn title(block: &str) -> Option<&'static str> {
+    furniture_of(block).map(Furniture::title)
+}
+
+/// The sound a block plays when its first viewer opens it (`open`) or its last
+/// one leaves: the family's `.open`/`.close` event, or `None` outside the port.
+pub fn sound(block: &str, open: bool) -> Option<&'static str> {
+    Some(match (sound_family(block)?, open) {
+        (SoundFamily::Barrel, true) => "minecraft:block.barrel.open",
+        (SoundFamily::Barrel, false) => "minecraft:block.barrel.close",
+        (SoundFamily::Trapdoor, true) => "minecraft:block.wooden_trapdoor.open",
+        (SoundFamily::Trapdoor, false) => "minecraft:block.wooden_trapdoor.close",
+    })
+}
+
+/// The pitch of a furniture sound for a `[0, 1)` roll: upstream's
+/// `random.nextFloat() * 0.1F + 0.9F`, clamped to the drawn range.
+pub fn sound_pitch(roll: f32) -> f32 {
+    0.9 + roll.clamp(0.0, 1.0) * 0.1
+}
+
+/// Where a block's sound plays: the centre of its cell (upstream's
+/// `playSound(null, pos.getX() + 0.5, …)`).
+pub fn sound_position(pos: [i32; 3]) -> [f64; 3] {
+    [
+        f64::from(pos[0]) + 0.5,
+        f64::from(pos[1]) + 0.5,
+        f64::from(pos[2]) + 0.5,
+    ]
+}
+
+/// The custom stat opening `block` awards, or `None` outside the port:
+/// upstream's every `useWithoutItem` awards `Stats.OPEN_BARREL`.
+pub fn open_stat(block: &str) -> Option<&'static str> {
+    is_our_block(block).then_some(OPEN_BARREL_STAT)
+}
+
+/// The four horizontal `facing` values, in vanilla `Direction` order
+/// (`Direction.Plane.HORIZONTAL`: north, east, south, west).
+pub const HORIZONTAL_FACINGS: [&str; 4] = ["north", "east", "south", "west"];
+
+/// The horizontal step of each [`HORIZONTAL_FACINGS`] direction, in the same
+/// order: `(x, z)` as vanilla's `Direction.getStepX()`/`getStepZ()`.
+const HORIZONTAL_STEPS: [(f32, f32); 4] = [(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)];
+
+/// The `facing` a Storage Delight block takes from its placer's yaw, in
+/// degrees: upstream's `HORIZONTAL_FACING` is
+/// `getHorizontalDirection().getOpposite()`, so the block faces the placer.
+/// The look direction is vanilla's `Direction.fromYRot` (yaw 0 looks south,
+/// 90 west, 180 north, 270 east), argmax over the four horizontal steps in
+/// `Direction.Plane.HORIZONTAL` order so an exact 45-degree tie resolves as
+/// vanilla resolves it.
+#[must_use]
+pub fn horizontal_facing(yaw: f32) -> &'static str {
+    let radians = yaw.to_radians();
+    let (x, z) = (-radians.sin(), radians.cos());
+    let mut best = 0;
+    let mut best_dot = f32::MIN;
+    for (index, (step_x, step_z)) in HORIZONTAL_STEPS.iter().enumerate() {
+        let dot = step_x * x + step_z * z;
+        if dot > best_dot {
+            best = index;
+            best_dot = dot;
+        }
+    }
+    // The block faces the placer: two steps around the four-value plane.
+    HORIZONTAL_FACINGS[(best + 2) % 4]
+}
+
+/// The `facing` a Storage Delight block takes when placed: a horizontal
+/// clicked face is kept (the barrel's own side-click rule), and a vertical one
+/// falls back to the placer's [`horizontal_facing`] - upstream's
+/// `HORIZONTAL_FACING` never faces up or down. `clicked` is a vanilla direction
+/// name (`up`, `down`, `north`, ...).
+#[must_use]
+pub fn placement_facing(clicked: &str, yaw: f32) -> &'static str {
+    match clicked {
+        "north" => "north",
+        "south" => "south",
+        "west" => "west",
+        "east" => "east",
+        _ => horizontal_facing(yaw),
+    }
 }
 
 #[cfg(test)]
@@ -424,7 +662,282 @@ mod tests {
         assert_eq!(slot_position(26), Some([152.0, 54.0]));
         assert_eq!(slot_position(27), None);
         assert_eq!(slot_position(usize::MAX), None);
-        assert_eq!((SCREEN_WIDTH, SCREEN_HEIGHT), (176.0, 166.0));
+        assert_eq!((SCREEN_WIDTH, SCREEN_HEIGHT), (176.0, 168.0));
         assert_eq!((INVENTORY_X, INVENTORY_Y), (8.0, 84.0));
+    }
+
+    #[test]
+    fn the_sound_family_follows_upstreams_block_entities() {
+        // Upstream's barrel-sounding block entities: DrawerBlockEntity,
+        // DrawerBooksBlockEntity, SmallDrawersBlockEntity,
+        // CabinetCountertopBlockEntity and the pale-oak CabinetBlockEntity.
+        for block in [
+            "storagedelight:oak_drawer",
+            "storagedelight:birch_drawer_with_books",
+            "storagedelight:small_oak_drawers",
+            "storagedelight:oak_cabinet_with_polished_tuff_countertop",
+            "storagedelight:pale_oak_cabinet",
+        ] {
+            assert_eq!(sound_family(block), Some(SoundFamily::Barrel), "{block}");
+        }
+        // The wooden-trapdoor ones: DrawerDoorBlockEntity,
+        // BookshelfDoorBlockEntity, GlassCabinetBlockEntity,
+        // CabinetVariantBlockEntity (cabinet with glass doors, single door).
+        for block in [
+            "storagedelight:oak_drawer_with_door",
+            "storagedelight:oak_bookshelf_with_door",
+            "storagedelight:glass_oak_cabinet",
+            "storagedelight:oak_cabinet_with_glass_doors",
+            "storagedelight:oak_single_door_cabinet",
+        ] {
+            assert_eq!(sound_family(block), Some(SoundFamily::Trapdoor), "{block}");
+        }
+        assert_eq!(sound_family("minecraft:barrel"), None);
+        assert_eq!(sound_family("storagedelight:oak_pantry_cabinet"), None);
+        for block in BLOCKS {
+            assert!(sound_family(block).is_some(), "{block} has no sound family");
+        }
+    }
+
+    #[test]
+    fn every_block_plays_its_familys_open_or_close_sound() {
+        assert_eq!(
+            sound("storagedelight:oak_drawer", true),
+            Some("minecraft:block.barrel.open")
+        );
+        assert_eq!(
+            sound("storagedelight:oak_drawer", false),
+            Some("minecraft:block.barrel.close")
+        );
+        assert_eq!(
+            sound("storagedelight:oak_drawer_with_door", true),
+            Some("minecraft:block.wooden_trapdoor.open")
+        );
+        assert_eq!(
+            sound("storagedelight:oak_drawer_with_door", false),
+            Some("minecraft:block.wooden_trapdoor.close")
+        );
+        assert_eq!(sound("minecraft:barrel", true), None);
+        for block in BLOCKS {
+            let open = sound(block, true).unwrap_or_else(|| panic!("{block} has no open sound"));
+            let close = sound(block, false).unwrap_or_else(|| panic!("{block} has no close sound"));
+            assert_ne!(open, close, "{block}");
+            assert!(open.ends_with(".open"), "{block}: {open}");
+            assert!(close.ends_with(".close"), "{block}: {close}");
+        }
+    }
+
+    #[test]
+    fn the_sound_pitch_is_upstreams_random_range() {
+        assert_eq!(SOUND_VOLUME, 0.5);
+        assert!((sound_pitch(0.0) - 0.9).abs() < f32::EPSILON);
+        assert!((sound_pitch(0.5) - 0.95).abs() < 1e-6);
+        assert!((sound_pitch(1.0) - 1.0).abs() < 1e-6);
+        assert!(
+            (sound_pitch(2.0) - 1.0).abs() < 1e-6,
+            "clamped to the drawn range"
+        );
+        assert!(
+            (sound_pitch(-1.0) - 0.9).abs() < 1e-6,
+            "clamped to the drawn range"
+        );
+    }
+
+    #[test]
+    fn the_sound_plays_at_the_block_centre() {
+        assert_eq!(sound_position([2, 100, 0]), [2.5, 100.5, 0.5]);
+        assert_eq!(sound_position([-3, 64, 7]), [-2.5, 64.5, 7.5]);
+    }
+
+    #[test]
+    fn our_furniture_awards_the_open_barrel_stat() {
+        assert_eq!(OPEN_BARREL_STAT, "minecraft:open_barrel");
+        for block in BLOCKS {
+            assert_eq!(open_stat(block), Some(OPEN_BARREL_STAT), "{block}");
+        }
+        assert_eq!(open_stat("minecraft:barrel"), None);
+        assert_eq!(open_stat("storagedelight:oak_pantry_cabinet"), None);
+    }
+
+    #[test]
+    fn every_block_names_its_upstream_container_title() {
+        // Upstream's block entities, one default name each (`getName`):
+        // `container.storagedelight.<kind>`.
+        assert_eq!(
+            title_key("storagedelight:oak_drawer"),
+            Some("container.storagedelight.drawer")
+        );
+        assert_eq!(
+            title_key("storagedelight:oak_drawer_with_door"),
+            Some("container.storagedelight.drawer_door")
+        );
+        assert_eq!(
+            title_key("storagedelight:oak_drawer_with_books"),
+            Some("container.storagedelight.drawer_books")
+        );
+        assert_eq!(
+            title_key("storagedelight:small_oak_drawers"),
+            Some("container.storagedelight.small_drawers")
+        );
+        assert_eq!(
+            title_key("storagedelight:oak_bookshelf_with_door"),
+            Some("container.storagedelight.bookshelf_door")
+        );
+        assert_eq!(
+            title_key("storagedelight:glass_oak_cabinet"),
+            Some("container.storagedelight.glass_cabinet")
+        );
+        assert_eq!(
+            title_key("storagedelight:oak_cabinet_with_glass_doors"),
+            Some("container.storagedelight.cabinet_variant")
+        );
+        assert_eq!(
+            title_key("storagedelight:oak_single_door_cabinet"),
+            Some("container.storagedelight.cabinet_variant")
+        );
+        assert_eq!(
+            title_key("storagedelight:oak_cabinet_with_polished_tuff_countertop"),
+            Some("container.storagedelight.cabinet_countertop")
+        );
+        assert_eq!(
+            title_key("storagedelight:pale_oak_cabinet"),
+            Some("container.storagedelight.cabinet")
+        );
+        assert_eq!(title_key("minecraft:barrel"), None);
+        assert_eq!(title_key("storagedelight:oak_pantry_cabinet"), None);
+        for block in BLOCKS {
+            let key = title_key(block).unwrap_or_else(|| panic!("{block} has no title key"));
+            assert!(
+                key.starts_with("container.storagedelight."),
+                "{block}: {key}"
+            );
+            assert!(title(block).is_some(), "{block} has no English fallback");
+        }
+    }
+
+    #[test]
+    fn the_title_fallback_is_the_shipped_english_name() {
+        assert_eq!(title("storagedelight:oak_drawer"), Some("Drawer"));
+        assert_eq!(
+            title("storagedelight:oak_drawer_with_door"),
+            Some("Drawer with Door")
+        );
+        assert_eq!(
+            title("storagedelight:birch_drawer_with_books"),
+            Some("Drawer with Books")
+        );
+        assert_eq!(
+            title("storagedelight:small_oak_drawers"),
+            Some("Small Drawers")
+        );
+        assert_eq!(
+            title("storagedelight:oak_bookshelf_with_door"),
+            Some("Bookshelf with Door")
+        );
+        assert_eq!(
+            title("storagedelight:glass_oak_cabinet"),
+            Some("Glass Cabinet")
+        );
+        assert_eq!(
+            title("storagedelight:oak_cabinet_with_glass_doors"),
+            Some("Cabinet")
+        );
+        assert_eq!(
+            title("storagedelight:oak_cabinet_with_polished_tuff_countertop"),
+            Some("Cabinet with Countertop")
+        );
+        assert_eq!(title("storagedelight:pale_oak_cabinet"), Some("Cabinet"));
+        assert_eq!(title("minecraft:barrel"), None);
+    }
+
+    #[test]
+    fn the_furniture_kind_decides_the_title_not_the_wood() {
+        // Every block of one kind draws the same title, across all twelve woods.
+        for family in FAMILIES {
+            for (suffix, kind) in [
+                ("_drawer", "drawer"),
+                ("_drawer_with_door", "drawer_door"),
+                ("_drawer_with_books", "drawer_books"),
+                ("_bookshelf_with_door", "bookshelf_door"),
+                ("_cabinet_with_glass_doors", "cabinet_variant"),
+                ("_single_door_cabinet", "cabinet_variant"),
+                (
+                    "_cabinet_with_polished_tuff_countertop",
+                    "cabinet_countertop",
+                ),
+            ] {
+                let block = format!("storagedelight:{family}{suffix}");
+                let want = format!("container.storagedelight.{kind}");
+                assert_eq!(title_key(&block), Some(want.as_str()), "{block}");
+            }
+            let small = format!("storagedelight:small_{family}_drawers");
+            assert_eq!(
+                title_key(&small),
+                Some("container.storagedelight.small_drawers"),
+                "{small}"
+            );
+            let glass = format!("storagedelight:glass_{family}_cabinet");
+            assert_eq!(
+                title_key(&glass),
+                Some("container.storagedelight.glass_cabinet"),
+                "{glass}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_placer_faces_a_horizontal_direction() {
+        // vanilla `Direction.fromYRot`: yaw 0 looks south, 90 west, 180 north, 270 east.
+        assert_eq!(horizontal_facing(0.0), "north");
+        assert_eq!(horizontal_facing(90.0), "east");
+        assert_eq!(horizontal_facing(180.0), "south");
+        assert_eq!(horizontal_facing(270.0), "west");
+        assert_eq!(horizontal_facing(-90.0), "west", "yaw wraps");
+        assert_eq!(horizontal_facing(360.0), "north", "a full turn is none");
+    }
+
+    #[test]
+    fn the_placement_facing_is_never_vertical() {
+        for step in -8..=8 {
+            let yaw = step as f32 * 45.0;
+            let facing = horizontal_facing(yaw);
+            assert!(HORIZONTAL_FACINGS.contains(&facing), "{yaw}: {facing}");
+        }
+    }
+
+    #[test]
+    fn a_side_click_keeps_the_clicked_face() {
+        for face in ["north", "south", "west", "east"] {
+            assert_eq!(placement_facing(face, 0.0), face);
+            assert_eq!(placement_facing(face, 137.0), face);
+        }
+    }
+
+    #[test]
+    fn an_up_or_down_click_takes_the_placers_horizontal_facing() {
+        assert_eq!(placement_facing("up", 0.0), "north");
+        assert_eq!(placement_facing("down", 90.0), "east");
+        for face in ["up", "down"] {
+            for step in -4..=4 {
+                let yaw = step as f32 * 90.0;
+                let facing = placement_facing(face, yaw);
+                assert!(!["up", "down"].contains(&facing), "{face} {yaw}: {facing}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_screen_is_upstreams_three_row_chest_texture() {
+        // Upstream's screen is vanilla's `ContainerScreen` over a three-row
+        // `ChestMenu`: the `generic_54` texture, 176 wide and 114 + 3 * 18 high.
+        assert_eq!(GUI_TEXTURE, "gui/container/generic_54");
+        assert_eq!(CONTAINER_ROWS, 3);
+        assert_eq!(SCREEN_HEIGHT, 168.0);
+        assert_eq!(screen_top_height(), 71.0);
+        assert_eq!(INVENTORY_TEXTURE_V, 126.0);
+        assert_eq!(TITLE_AT, [8.0, 6.0]);
+        assert_eq!(inventory_label_y(), 74.0);
+        assert_eq!(INVENTORY_LABEL_KEY, "container.inventory");
+        assert_eq!(INVENTORY_LABEL, "Inventory");
     }
 }
